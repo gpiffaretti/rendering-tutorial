@@ -76,7 +76,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "The −1..1 square is stretched over the frame's pixels.",
     body: [
       "x and y become pixel positions, counted from the top-left corner. z is kept as depth, from 0 at the near plane to 1 at the far plane.",
-      "Play it in the world view: the −1..1 box stretches to the frame's 64×48 shape and becomes a grid of pixels. Depth is still there, drawn as a thin slab, so the depth test can use it later.",
+      "Play it in the world view: the −1..1 box stretches to the frame's 128×96 shape and becomes a grid of pixels. Depth is still there, drawn as a thin slab, so the depth test can use it later.",
     ],
   },
   rasterize: {

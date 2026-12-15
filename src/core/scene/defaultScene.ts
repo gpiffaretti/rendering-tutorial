@@ -56,9 +56,9 @@ export const defaultScene: Scene = {
     fovYDeg: 60,
     near: 0.5,
     far: 20,
-    aspect: 64 / 48,
+    aspect: 128 / 96,
   },
   light: { direction: [-0.4, -1, -0.6], color: [1, 1, 1], ambient: 0.2 },
-  frame: { width: 64, height: 48 },
+  frame: { width: 128, height: 96 },
   background: [0.047, 0.051, 0.067], // #0c0d11, the same as the GPU preview
 };
