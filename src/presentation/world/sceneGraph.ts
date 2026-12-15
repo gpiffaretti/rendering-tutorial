@@ -28,6 +28,16 @@ export class SceneGraph {
   private readonly gizmo = new THREE.Group();
   private readonly frustumLines: THREE.LineSegments;
   private readonly nearPlane: THREE.Mesh;
+  /** The pixel grid the box becomes at the viewport stage, with pixels drawn on it later. */
+  private readonly screenGrid = new THREE.LineSegments(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12 }),
+  );
+  private readonly screenPixels = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true }),
+  );
+  private screenKey = "";
   /** The −1..1 clip box, shown from the Projection stage on. */
   private readonly clipBox: THREE.LineSegments;
   private readonly light = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -81,6 +91,11 @@ export class SceneGraph {
       this.scene.add(o);
     }
     this.overlayDots.renderOrder = 11;
+    for (const o of [this.screenGrid, this.screenPixels]) {
+      o.frustumCulled = false;
+      o.layers.set(HELPER_LAYER);
+      this.scene.add(o);
+    }
     this.buildGizmo();
     // World axes at the origin, so it is visible where the camera ends up in stage 2.
     const worldAxes = new THREE.AxesHelper(1.5);
@@ -141,6 +156,8 @@ export class SceneGraph {
       }
     }
 
+    this.updateScreen(vm);
+
     const ov = vm.overlay;
     this.overlayMesh.visible = !!ov && ov.triangles.length > 0;
     this.overlayDots.visible = !!ov && ov.dots.length > 0;
@@ -179,6 +196,40 @@ export class SceneGraph {
     const d = vm.light.direction;
     this.light.position.set(-d[0] * 10, -d[1] * 10, -d[2] * 10);
     this.light.target.position.set(0, 0, 0);
+  }
+
+  private updateScreen(vm: WorldViewVM): void {
+    const sc = vm.screen;
+    this.screenGrid.visible = this.screenPixels.visible = !!sc;
+    if (!sc) return;
+    const key = `${sc.width}x${sc.height}:${sc.halfX}:${sc.halfY}:${sc.z}`;
+    if (key !== this.screenKey) {
+      this.screenKey = key;
+      const pts: number[] = [];
+      const x = (i: number) => -sc.halfX + (2 * sc.halfX * i) / sc.width;
+      const y = (j: number) => sc.halfY - (2 * sc.halfY * j) / sc.height;
+      for (let i = 0; i <= sc.width; i++) pts.push(x(i), sc.halfY, sc.z, x(i), -sc.halfY, sc.z);
+      for (let j = 0; j <= sc.height; j++) pts.push(-sc.halfX, y(j), sc.z, sc.halfX, y(j), sc.z);
+      this.screenGrid.geometry.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+      this.screenPixels.position.set(0, 0, sc.z - 0.01);
+      this.screenPixels.scale.set(2 * sc.halfX, 2 * sc.halfY, 1);
+    }
+    (this.screenGrid.material as THREE.LineBasicMaterial).opacity = 0.18 * sc.amount;
+    const mat = this.screenPixels.material as THREE.MeshBasicMaterial;
+    mat.opacity = sc.amount;
+    this.screenPixels.visible = sc.rgba !== null;
+    if (sc.rgba && mat.userData.rgba !== sc.rgba) {
+      mat.userData.rgba = sc.rgba;
+      // DataTexture rows start at the bottom; ours start at the top.
+      const rows: number[] = [];
+      for (let j = sc.height - 1; j >= 0; j--) rows.push(...sc.rgba.slice(j * sc.width * 4, (j + 1) * sc.width * 4));
+      const tex = new THREE.DataTexture(new Uint8Array(rows), sc.width, sc.height);
+      tex.magFilter = THREE.NearestFilter;
+      tex.needsUpdate = true;
+      mat.map?.dispose();
+      mat.map = tex;
+      mat.needsUpdate = true;
+    }
   }
 
   /** A small camera body with its lens pointing down the camera's -Z axis, plus local axes. */

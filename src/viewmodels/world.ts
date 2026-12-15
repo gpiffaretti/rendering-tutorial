@@ -14,7 +14,7 @@ import {
   type Vec3,
 } from "../core";
 import type { JourneyState } from "../journey";
-import { currentDrawCall, drawCallObject, inDrawCall, slice } from "./drawCalls";
+import { currentDrawCall, drawCallObject, inDrawCall, slice, toRgba } from "./drawCalls";
 import { displaySpace, followedDisplayPosition } from "./transforms";
 
 export interface WorldObjectVM {
@@ -62,6 +62,8 @@ export interface WorldViewVM {
   readonly clipBoxEdges: readonly (readonly [Vec3, Vec3])[];
   /** Extra shapes for the current draw call, already in display space (null when there are none). */
   readonly overlay: DrawCallOverlayVM | null;
+  /** The pixel grid the −1..1 box turns into at the viewport stage, and the pixels written on it. */
+  readonly screen: ScreenGridVM | null;
   /** Which space the world view is showing, such as "Camera space". */
   readonly spaceName: string;
 }
@@ -80,16 +82,46 @@ export interface DrawCallOverlayVM {
   readonly dots: readonly Vec3[];
 }
 
+export interface ScreenGridVM {
+  readonly width: number;
+  readonly height: number;
+  /** 0..1, how far the box has become the grid (fades the grid in). */
+  readonly amount: number;
+  /** The grid's corners in display space: x from −halfX to halfX, y from −halfY to halfY, at depth z. */
+  readonly halfX: number;
+  readonly halfY: number;
+  readonly z: number;
+  /** Pixels to show on the grid, 8-bit RGBA with row 0 at the top; null for an empty grid. */
+  readonly rgba: readonly number[] | null;
+}
+
+/** What the pixel grid shows: this draw call's fragments at rasterization, the framebuffer after its depth test. */
+const screenPixels = (trace: Trace, state: JourneyState): readonly number[] | null => {
+  const id = STAGES[state.stageIndex].id;
+  const dc = currentDrawCall(trace, state);
+  if (id === "rasterize") {
+    const { width } = trace.scene.frame;
+    const cover: Color[] = dc.before.color.map((c) => [c[0] * 0.35, c[1] * 0.35, c[2] * 0.35]);
+    // Not shaded yet: covered pixels take the object's average colour, as in the stage picture.
+    const colors = trace.scene.objects.find((o) => o.id === dc.objectId)!.mesh.colors;
+    const avg = [0, 1, 2].map((i) => (colors.reduce((sum, c) => sum + c[i], 0) / colors.length) * 0.8) as unknown as Color;
+    for (const f of slice(trace.fragments, dc.fragments)) cover[f.y * width + f.x] = avg;
+    return toRgba(cover);
+  }
+  if (id === "fragment") return toRgba(dc.after.color);
+  return null;
+};
+
 /** Stages of a draw call where only vertices exist yet: the vertex shader's. */
 const POINT_STAGES = new Set(["drawCall", "model", "view", "projection", "vertexShader"]);
 /** Stages after clipping: only the clipped triangles go on. */
 const CLIPPED_STAGES = new Set(["divide", "viewport", "rasterize", "fragment"]);
 
 /** What the current draw call's own triangles look like at assembly and after clipping. */
-const drawCallOverlay = (trace: Trace, state: JourneyState, k: number, toDisplay: (p: Vec3) => Vec3): DrawCallOverlayVM | null => {
+const drawCallOverlay = (trace: Trace, state: JourneyState, k: Vec3, toDisplay: (p: Vec3) => Vec3): DrawCallOverlayVM | null => {
   const id = STAGES[state.stageIndex].id;
   const dc = currentDrawCall(trace, state);
-  const ndc = (v: { readonly clip: readonly number[] }): Vec3 => [(k * v.clip[0]) / v.clip[3], (k * v.clip[1]) / v.clip[3], (-k * v.clip[2]) / v.clip[3]];
+  const ndc = (v: { readonly clip: readonly number[] }): Vec3 => [(k[0] * v.clip[0]) / v.clip[3], (k[1] * v.clip[1]) / v.clip[3], (-k[2] * v.clip[2]) / v.clip[3]];
   if (id === "assembly") {
     // Front-facing triangles filled; culled ones are left as bare edges. Triangles reaching
     // behind the camera (w ≤ 0) cannot be drawn after ÷ w until clipping cuts them.
@@ -113,7 +145,9 @@ const drawCallOverlay = (trace: Trace, state: JourneyState, k: number, toDisplay
       id === "clipping"
         ? slice(trace.clipped, dc.clipped).flatMap((c) => c.polygon.filter((v) => v.origin.kind === "intersection").map(ndc))
         : [];
-    return { triangles, opacity: id === "clipping" ? 0.8 : 1, dots };
+    // On the pixel grid the pixels are the point: the triangles fade (rasterization) or go (fragments).
+    if (id === "fragment") return null;
+    return { triangles, opacity: id === "clipping" ? 0.8 : id === "rasterize" ? 0.3 : 1, dots };
   }
   return null;
 };
@@ -137,8 +171,8 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
     if (!space.projective) edges.push([f.apex, f.near[i]]);
   }
   // The −1..1 box the frustum squashes into, at the size the view draws it.
-  const k = space.ndcScale ?? 1;
-  const box: Vec3[] = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x * k, y * k, z * k] as Vec3)));
+  const k: Vec3 = space.ndcScale ?? [1, 1, 1];
+  const box: Vec3[] = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x * k[0], y * k[1], z * k[2]] as Vec3)));
   const boxEdges: [Vec3, Vec3][] = [];
   for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) if (!(i & bit)) boxEdges.push([box[i], box[i | bit]]);
   const stageId = STAGES[state.stageIndex].id;
@@ -151,6 +185,18 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
   };
   const current = drawing === null ? null : scene.objects.find((o) => o.id === drawing)!;
   const overlay = trace && current ? drawCallOverlay(trace, state, k, (p) => transformPoint(space.object(current), p)) : null;
+  const screen: ScreenGridVM | null =
+    space.screen && space.screen > 0
+      ? {
+          width: scene.frame.width,
+          height: scene.frame.height,
+          amount: space.screen,
+          halfX: k[0],
+          halfY: k[1],
+          z: -k[2] - 0.02,
+          rgba: trace ? screenPixels(trace, state) : null,
+        }
+      : null;
   return {
     objects: scene.objects.map((o) => ({
       id: o.id,
@@ -167,6 +213,7 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
       style: style(o),
     })),
     overlay,
+    screen,
     camera: { worldMatrix: multiply(space.world, cameraWorldMatrix(scene.camera)), position: f.apex },
     frustumEdges: edges,
     nearPlane: f.near,

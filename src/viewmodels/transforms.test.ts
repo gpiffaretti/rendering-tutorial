@@ -123,6 +123,22 @@ describe("world view during the transformations", () => {
     end.followed!.forEach((c, i) => expect(c).toBeCloseTo((ndc[i] / ndc[3]) * k * (i === 2 ? -1 : 1), 6));
   });
 
+  it("turns the box into the pixel grid during the viewport stage", () => {
+    const k = NDC_DISPLAY_SCALE;
+    const start = worldViewModel(defaultScene, setup("viewport", 0).getState(), trace);
+    expect(start.screen).toBeNull();
+    const end = worldViewModel(defaultScene, setup("viewport", 1).getState(), trace);
+    const { width, height } = defaultScene.frame;
+    expect(end.screen).toMatchObject({ width, height, amount: 1 });
+    expect(end.screen!.halfX / end.screen!.halfY).toBeCloseTo(width / height, 9);
+    expect(end.screen!.halfY).toBeCloseTo(k, 9);
+    // The triangles still sit inside the grid's rectangle.
+    for (const t of end.overlay!.triangles) for (const p of t.points) expect(Math.abs(p[0])).toBeLessThanOrEqual(end.screen!.halfX + 1e-6);
+    const frag = worldViewModel(defaultScene, setup("fragment").getState(), trace);
+    expect(frag.screen!.rgba).toHaveLength(width * height * 4);
+    expect(scrubViewModel(setup("viewport", 0.5).getState()).visible).toBe(true);
+  });
+
   it("hides the objects that are not in the current draw call", () => {
     const loop = worldViewModel(defaultScene, setup("assembly").getState());
     expect(loop.objects.map((o) => o.opacity)).toEqual(defaultScene.objects.map((o) => (o.id === "pyramid" ? 1 : 0)));

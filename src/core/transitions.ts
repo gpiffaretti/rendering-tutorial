@@ -117,8 +117,15 @@ export const projectionMatrixAt = (camera: Camera, t: number): Mat4 => {
   return DEPTH_FLIP.map((v, i) => lerp(v, target[i], p));
 };
 
-/** The matrix each transformation stage animates, keyed by stage id. */
-export const TRANSITION_STAGES = ["model", "view", "projection"] as const;
+/**
+ * The viewport transform maps NDC (−1..1) to pixels (0..width, 0..height) and depth to 0..1.
+ * It has no 4×4 matrix of its own in the pipeline, but it is a plain scale and shift, so it
+ * can be played the same way.
+ */
+export const VIEWPORT_PHASES: readonly TransitionPhase[] = [{ name: "Stretch over the pixels", from: 0, to: 1 }];
+
+/** The stages that play as a transition, keyed by stage id. */
+export const TRANSITION_STAGES = ["model", "view", "projection", "viewport"] as const;
 export type TransitionStageId = (typeof TRANSITION_STAGES)[number];
 
 export const isTransitionStage = (id: string): id is TransitionStageId =>
@@ -128,4 +135,5 @@ export const transitionPhases: Record<TransitionStageId, readonly TransitionPhas
   model: MODEL_PHASES,
   view: VIEW_PHASES,
   projection: PROJECTION_PHASES,
+  viewport: VIEWPORT_PHASES,
 };

@@ -76,19 +76,21 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "The −1..1 square is stretched over the frame's pixels.",
     body: [
       "x and y become pixel positions, counted from the top-left corner. z is kept as depth, from 0 at the near plane to 1 at the far plane.",
+      "Play it in the world view: the −1..1 box stretches to the frame's 64×48 shape and becomes a grid of pixels. Depth is still there, drawn as a thin slab, so the depth test can use it later.",
     ],
   },
   rasterize: {
     summary: "Each triangle is turned into the pixels it covers: fragments.",
     body: [
       "A pixel belongs to a triangle when its centre is inside it. For every covered pixel, the rasterizer also works out how close it is to each corner (barycentric weights).",
+      "In the world view, the covered pixels light up on the grid, under the faded triangles. Earlier draw calls' pixels are dimmed.",
     ],
   },
   fragment: {
     summary: "The fragment shader colours each fragment; the depth test decides which ones are written.",
     body: [
       "Colours, normals and depth are blended from the triangle's corners, then the shader computes the colour. The depth test compares each fragment with the depth buffer: if an earlier draw call (or this one) already put something nearer at that pixel, the fragment is thrown away. Otherwise its colour and depth are written.",
-      "This is where the draw call ends. Press Next to start the next draw call, which draws over this framebuffer.",
+      "This is where the draw call ends: the grid in the world view now shows the framebuffer after it. Press Next to start the next draw call, which draws over this framebuffer.",
     ],
   },
   final: {
