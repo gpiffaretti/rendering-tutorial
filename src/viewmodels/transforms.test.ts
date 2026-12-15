@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { at, defaultScene, modelMatrix, runPipeline } from "../core";
+import { at, defaultScene, modelMatrix, runPipeline, stageIndexOf, type StageId } from "../core";
 import { createJourney } from "../journey";
 import { stagePictureViewModel } from "./stagePicture";
 import { followedVertexViewModel, matrixInspectorViewModel, num, scrubViewModel, vecText } from "./transforms";
 import { worldViewModel } from "./world";
 
-const setup = (stage: number, scrub = 1) => {
+/** The journey at a stage of the pyramid's draw call (the second one), with the pyramid's tip followed. */
+const setup = (stage: StageId, scrub = 1) => {
   const j = createJourney(defaultScene);
-  j.goToStage(stage);
+  j.goToStage(stageIndexOf(stage));
+  j.goToDrawCall(1);
   j.setScrub(scrub);
   j.followVertex({ objectId: "pyramid", index: 2 });
   return j;
@@ -17,7 +19,7 @@ const pyramid = defaultScene.objects.find((o) => o.id === "pyramid")!;
 
 describe("matrix inspector", () => {
   it("shows the finished Model matrix of the followed vertex's object, and applies it to the vertex", () => {
-    const vm = matrixInspectorViewModel(trace, setup(1).getState())!;
+    const vm = matrixInspectorViewModel(trace, setup("model").getState())!;
     const m = modelMatrix(pyramid.transform.position, pyramid.transform.rotationDeg, pyramid.transform.scale);
     expect(vm.title).toContain("Pyramid");
     expect(vm.status).toBe("final");
@@ -27,13 +29,13 @@ describe("matrix inspector", () => {
   });
 
   it("shows the identity at the start of a transformation and names the running phase", () => {
-    const vm = matrixInspectorViewModel(trace, setup(1, 0).getState())!;
+    const vm = matrixInspectorViewModel(trace, setup("model", 0).getState())!;
     expect(vm.cells.map((c) => c.value)).toEqual(["1.00", "0.00", "0.00", "0.00", "0.00", "1.00", "0.00", "0.00", "0.00", "0.00", "1.00", "0.00", "0.00", "0.00", "0.00", "1.00"]);
-    expect(matrixInspectorViewModel(trace, setup(1, 0.5).getState())!.status).toBe("at 50%: rotate");
+    expect(matrixInspectorViewModel(trace, setup("model", 0.5).getState())!.status).toBe("at 50%: rotate");
   });
 
   it("highlights the hovered group and explains it", () => {
-    const j = setup(3);
+    const j = setup("projection");
     j.hoverMatrixGroup("w");
     const vm = matrixInspectorViewModel(trace, j.getState())!;
     expect(vm.cells.filter((c) => c.highlighted).length).toBe(1);
@@ -42,19 +44,19 @@ describe("matrix inspector", () => {
     expect(vm.product?.output).toBe(vecText(trace.vertices.pyramid[2].clip));
   });
 
-  it("is only shown for stages 1 to 4", () => {
-    expect(matrixInspectorViewModel(trace, setup(0).getState())).toBeNull();
-    expect(matrixInspectorViewModel(trace, setup(4).getState())!.title).toContain("P · V · M");
-    expect(matrixInspectorViewModel(trace, setup(5).getState())).toBeNull();
+  it("is only shown for the vertex shader's stages", () => {
+    expect(matrixInspectorViewModel(trace, setup("scene").getState())).toBeNull();
+    expect(matrixInspectorViewModel(trace, setup("vertexShader").getState())!.title).toContain("P · V · M");
+    expect(matrixInspectorViewModel(trace, setup("assembly").getState())).toBeNull();
   });
 });
 
 describe("followed vertex", () => {
   it("reveals one more space per stage, live while scrubbing", () => {
-    const start = followedVertexViewModel(trace, setup(1, 0).getState())!;
+    const start = followedVertexViewModel(trace, setup("model", 0).getState())!;
     expect(start.rows[1]).toEqual({ space: "World", value: vecText([0, 1, 0, 1]), state: "current" });
     expect(start.rows[2].value).toBe("…");
-    const end = followedVertexViewModel(trace, setup(8).getState())!;
+    const end = followedVertexViewModel(trace, setup("viewport").getState())!;
     expect(end.rows.every((r) => r.value !== "…")).toBe(true);
     expect(end.rows[5].value).toMatch(/^pixel \(\d+, \d+\), depth/);
   });
@@ -62,7 +64,7 @@ describe("followed vertex", () => {
 
 describe("world view during the transformations", () => {
   it("puts the camera at the origin, looking down −z, at the end of the View transition", () => {
-    const vm = worldViewModel(defaultScene, setup(2).getState());
+    const vm = worldViewModel(defaultScene, setup("view").getState());
     vm.camera.position.forEach((c) => expect(c).toBeCloseTo(0, 9));
     expect(vm.spaceName).toBe("Camera space");
     const p = vm.followed!;
@@ -71,13 +73,13 @@ describe("world view during the transformations", () => {
   });
 
   it("starts every object at the origin when the Model transition starts", () => {
-    const vm = worldViewModel(defaultScene, setup(1, 0).getState());
+    const vm = worldViewModel(defaultScene, setup("model", 0).getState());
     expect(vm.followed).toEqual([0, 1, 0]);
   });
 });
 
 describe("transformation pictures", () => {
-  it.each([1, 2, 3])("stage %i has finite numbers all through its scrub", (stage) => {
+  it.each(["model", "view", "projection"] as const)("stage %s has finite numbers all through its scrub", (stage) => {
     for (const t of [0, 0.25, 0.5, 0.75, 1]) {
       const vm = stagePictureViewModel(trace, setup(stage, t).getState());
       for (const p of vm.panels) {

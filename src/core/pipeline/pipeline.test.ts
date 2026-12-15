@@ -311,3 +311,32 @@ describe("fragment shading, depth test and final frame (10–11)", () => {
     expect(changed).toBe(0);
   });
 });
+
+describe("draw calls", () => {
+  const t = runPipeline(defaultScene);
+
+  it("issues one draw call per object, in scene order, whose slices cover the whole trace", () => {
+    expect(t.drawCalls.map((d) => d.objectId)).toEqual(defaultScene.objects.map((o) => o.id));
+    expect(t.drawCalls[0].fragments.start).toBe(0);
+    expect(t.drawCalls[t.drawCalls.length - 1].fragments.end).toBe(t.fragments.length);
+    for (const d of t.drawCalls) {
+      for (const f of t.fragments.slice(d.fragments.start, d.fragments.end)) expect(f.objectId).toBe(d.objectId);
+      for (const tri of t.triangles.slice(d.triangles.start, d.triangles.end)) expect(tri.objectId).toBe(d.objectId);
+    }
+  });
+
+  it("builds the frame up: each draw call starts from the previous one's framebuffer", () => {
+    expect(t.drawCalls[0].before.writer.every((w) => w === -1)).toBe(true);
+    for (let i = 1; i < t.drawCalls.length; i++) expect(t.drawCalls[i].before).toEqual(t.drawCalls[i - 1].after);
+    expect(t.drawCalls[t.drawCalls.length - 1].after).toEqual(t.framebuffer);
+  });
+
+  it("only changes pixels where its own fragments passed the depth test", () => {
+    for (const d of t.drawCalls) {
+      const passed = new Set(t.depthTests.slice(d.fragments.start, d.fragments.end).filter((r) => r.passed).map((r) => r.fragmentId));
+      d.after.writer.forEach((w, i) => {
+        if (w !== d.before.writer[i]) expect(passed.has(w)).toBe(true);
+      });
+    }
+  });
+});

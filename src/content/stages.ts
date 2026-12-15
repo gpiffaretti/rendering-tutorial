@@ -2,42 +2,52 @@ import type { StageId } from "../core/stages";
 
 /**
  * Explanation text for each stage, kept out of components so a new UX can reuse it.
- * Stages 4 to 11 hold short placeholder text (milestone 3); final wording comes in milestone 6.
+ * Stages 6 to 12 hold short text for now; final wording comes in milestone 6.
  */
 export const stageText: Record<StageId, { summary: string; body: string[] }> = {
   scene: {
-    summary: "Everything starts as lists of numbers.",
+    summary: "Everything starts as a scene: a few objects and a camera.",
     body: [
-      "Each object is stored as a list of vertices (corner points) and a list of triangles that connect them. A vertex is just x, y and z, measured from the object's own origin: this is called model space.",
-      "On the left you see the scene from the outside, including the camera that will take the picture. The pyramid-shaped wireframe in front of the camera is its frustum: only what is inside it can end up in the final frame.",
-      "Click an object to see its vertex list. Drag to orbit, scroll to zoom.",
+      "Each object is stored as a mesh, a list of vertices (corner points) and a list of triangles that connect them, plus where to put it: a position, a rotation and a size. The vertices are measured from the object's own origin: this is called model space.",
+      "The GPU cannot draw a whole scene at once. The CPU walks the scene and issues one draw call per object. Each draw call runs the whole pipeline on one mesh, and writes its pixels into the same picture, the framebuffer. The next stages follow one draw call at a time.",
+      "Drag to orbit, scroll to zoom. Click a corner to follow that vertex through every space.",
+    ],
+  },
+  drawCall: {
+    summary: "A draw call: the CPU asks the GPU to draw one mesh.",
+    body: [
+      "The CPU points the GPU at the object's vertex buffer and index buffer, which sit in GPU memory in model space and never change. It also sets the uniforms: the object's Model matrix, and the camera's View and Projection matrices, which are the same for every draw call.",
+      "Then it says \"draw these triangles\". From here until the depth test, everything happens to this one object. The faded objects in the world view are waiting for their own draw call, or have had it already.",
+      "Use the draw-call list above the picture to jump between draw calls, or skip ahead to the next one.",
     ],
   },
   model: {
-    summary: "The Model matrix places each object in the shared world.",
+    summary: "The Model matrix places this object in the shared world.",
     body: [
-      "Every vertex is multiplied by its object's Model matrix, which scales, rotates and then moves it. After this, all objects use the same coordinates: world space.",
-      "Drag the progress slider to watch the three steps one at a time, and hover the matrix to see which numbers do what. Each object has its own Model matrix; try the sliders to change one.",
+      "Every vertex of the object is multiplied by its Model matrix, which scales, rotates and then moves it. Afterwards it is in world space, the coordinates every object shares.",
+      "In reality this happens inside the vertex shader, together with View and Projection (stage 5), and the world-space positions are never stored. We pull the three matrices apart here so you can watch each one.",
+      "Drag the progress slider to watch the three steps one at a time, and hover the matrix to see which numbers do what. Try the sliders to change the object.",
     ],
   },
   view: {
-    summary: "The View matrix moves the whole world so the camera sits at the origin.",
+    summary: "The View matrix moves the world so the camera sits at the origin.",
     body: [
       "Instead of moving the camera, we move everything else the opposite way. Afterwards the camera is at (0, 0, 0) looking down −Z, which makes the next steps much simpler.",
-      "It happens in two moves: slide everything so the camera reaches the origin, then turn everything around the origin until the camera looks straight ahead. One View matrix is shared by every object.",
+      "It happens in two moves: slide so the camera reaches the origin, then turn around the origin until the camera looks straight ahead. Every draw call uses the same View matrix.",
     ],
   },
   projection: {
     summary: "The Projection matrix turns the camera's view pyramid into clip space.",
     body: [
       "Points get a fourth number, w, which holds how far in front of the camera they are. A point is inside the view when x, y and z all lie between −w and w.",
-      "Watch the followed vertex: its w grows from 1 to its distance from the camera. Dividing by w (stage 7) is what turns the frustum into a box and makes far things small.",
+      "Watch the followed vertex: its w grows from 1 to its distance from the camera. Dividing by w (stage 8) is what turns the frustum into a box and makes far things small.",
     ],
   },
   vertexShader: {
-    summary: "Stages 1 to 3 are really one small program: the vertex shader.",
+    summary: "Stages 2 to 4 are really one line of the vertex shader.",
     body: [
-      "The GPU runs it once per vertex: gl_Position = P · V · M · position. It also passes along extra values, like colour and normal, for later stages to use.",
+      "The GPU runs the vertex shader once per vertex, many vertices at the same time: gl_Position = P · V · M · position. Model, View and Projection are multiplied into one matrix, so each vertex goes from model space to clip space in a single step.",
+      "The shader also passes along extra values, like colour and normal, for later stages to use.",
     ],
   },
   assembly: {
@@ -71,15 +81,16 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     ],
   },
   fragment: {
-    summary: "The fragment shader colours each fragment; the depth test keeps the nearest.",
+    summary: "The fragment shader colours each fragment; the depth test decides which ones are written.",
     body: [
-      "Colours, normals and depth are blended from the triangle's corners, then the shader computes the colour. If something nearer was already drawn at that pixel, the fragment is thrown away.",
+      "Colours, normals and depth are blended from the triangle's corners, then the shader computes the colour. The depth test compares each fragment with the depth buffer: if an earlier draw call (or this one) already put something nearer at that pixel, the fragment is thrown away. Otherwise its colour and depth are written.",
+      "This is where the draw call ends. Press Next to start the next draw call, which draws over this framebuffer.",
     ],
   },
   final: {
-    summary: "The finished frame: every pixel traced back to the vertices that made it.",
+    summary: "The finished frame, built up one draw call at a time.",
     body: [
-      "This is what ends up on screen. The GPU does exactly these steps, millions of times faster and at a much higher resolution.",
+      "After the last draw call, the framebuffer holds the finished picture, and it goes to the screen. The GPU does exactly these steps, millions of times faster and at a much higher resolution.",
     ],
   },
 };

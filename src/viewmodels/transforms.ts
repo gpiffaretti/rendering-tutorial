@@ -9,6 +9,7 @@ import {
   modelMatrixAt,
   multiply,
   projectionMatrixAt,
+  stageIndexOf,
   STAGES,
   toPoint4,
   transform,
@@ -24,6 +25,7 @@ import {
   type Vec4,
 } from "../core";
 import { OBJECT_LIMITS, type JourneyState } from "../journey";
+import { drawCallObject, inDrawCall } from "./drawCalls";
 
 /**
  * View models for the transformations chapter (stages 1 to 4): where things are drawn
@@ -53,7 +55,11 @@ export interface DisplaySpace {
 
 export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace => {
   const id = stageId(state);
-  if (id === "model") return { name: "World space", world: identity(), object: (o) => modelMatrixAt(o.transform, state.scrub) };
+  if (id === "model") {
+    // Only the current draw call's object is being transformed; the rest of the scene stays put.
+    const current = drawCallObject(scene, state).id;
+    return { name: "World space", world: identity(), object: (o) => (o.id === current ? modelMatrixAt(o.transform, state.scrub) : objectModel(o)) };
+  }
   if (id === "view" || id === "projection") {
     const v = id === "view" ? viewMatrixAt(scene.camera, state.scrub) : viewMatrix(scene.camera);
     const name = id === "view" && state.scrub < 1 ? "World → camera space" : "Camera space";
@@ -62,8 +68,12 @@ export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace =>
   return { name: "World space", world: identity(), object: objectModel };
 };
 
-/** The object the matrix inspector talks about: the selected one, else the followed vertex's, else the first. */
+/**
+ * The object the matrix inspector talks about: inside a draw call, the object being drawn;
+ * otherwise the selected one, else the followed vertex's, else the first.
+ */
 export const inspectedObject = (scene: Scene, state: JourneyState): SceneObject =>
+  (inDrawCall(state) ? drawCallObject(scene, state) : undefined) ??
   scene.objects.find((o) => o.id === state.selectedObjectId) ??
   scene.objects.find((o) => o.id === state.followed?.objectId) ??
   scene.objects[0];
@@ -169,8 +179,8 @@ const GROUPS: Record<"model" | "view" | "projection" | "vertexShader", readonly 
 
 const MATRIX_TITLES = {
   model: (name: string) => `Model matrix M · ${name}`,
-  view: () => "View matrix V · shared by every object",
-  projection: () => "Projection matrix P · shared by every object",
+  view: () => "View matrix V · the same in every draw call",
+  projection: () => "Projection matrix P · the same in every draw call",
   vertexShader: (name: string) => `P · V · M · ${name}`,
 } as const;
 
@@ -266,7 +276,7 @@ export interface FollowedVertexVM {
 
 /** Which row of the followed-vertex table the current stage produces. */
 const CURRENT_ROW: Record<(typeof STAGES)[number]["id"], number> = {
-  scene: 0, model: 1, view: 2, projection: 3, vertexShader: 3, assembly: 3, clipping: 3,
+  scene: 0, drawCall: 0, model: 1, view: 2, projection: 3, vertexShader: 3, assembly: 3, clipping: 3,
   divide: 4, viewport: 5, rasterize: 5, fragment: 5, final: 5,
 };
 
@@ -279,8 +289,13 @@ export const followedVertexViewModel = (trace: Trace, state: JourneyState): Foll
   if (!journey || !obj) return null;
   const v = journey.vertex;
   const id = stageId(state);
-  const current = CURRENT_ROW[id];
-  const t = state.scrub;
+  // Inside the draw loop, a vertex of another object is either finished (its draw call ran
+  // earlier) or untouched (its draw call comes later); it does not move with this one.
+  const drawing = inDrawCall(state) ? drawCallObject(trace.scene, state) : null;
+  const order = trace.scene.objects.findIndex((o) => o.id === obj.id);
+  const otherObject = drawing !== null && drawing.id !== obj.id;
+  const current = otherObject ? (order < state.drawCall ? CURRENT_ROW.final : 0) : CURRENT_ROW[id];
+  const t = otherObject ? 1 : state.scrub;
 
   const world = id === "model" ? transformPoint(modelMatrixAt(obj.transform, t), v.model) : v.world;
   const eye = id === "view" ? transformPoint(viewMatrixAt(trace.scene.camera, t), v.world) : v.eye;
@@ -299,12 +314,18 @@ export const followedVertexViewModel = (trace: Trace, state: JourneyState): Foll
   if (current >= 3) {
     notes.push(insideClipVolume(v.clip) ? "Inside the view volume: −w ≤ x, y, z ≤ w." : "Outside the view volume, so the triangles using it get clipped.");
   }
-  if (state.stageIndex >= 5) {
+  if (state.stageIndex >= stageIndexOf("assembly")) {
     const tris = journey.triangles;
     const culled = tris.filter((tr) => tr.culled).length;
     notes.push(`Used by ${tris.length} triangle${tris.length === 1 ? "" : "s"}${culled ? `, ${culled} culled for facing away` : ""}.`);
   }
-  if (current === 3 && v.clip[3] !== 1) notes.push(`w = ${num(clip[3])}: how far in front of the camera it is.`);
+  if (!otherObject && current === 3 && v.clip[3] !== 1) notes.push(`w = ${num(clip[3])}: how far in front of the camera it is.`);
+
+  if (otherObject) {
+    notes.unshift(
+      `This draw call draws the ${drawing.name.toLowerCase()}. This vertex goes through the vertex shader in draw call ${order + 1} (${obj.name.toLowerCase()}), ${order < state.drawCall ? "which has already run" : "which comes later"}.`,
+    );
+  }
 
   return {
     title: `${obj.name}, vertex ${f.index}`,
@@ -320,6 +341,7 @@ export const followedVertexViewModel = (trace: Trace, state: JourneyState): Foll
 /** The followed vertex where the world view draws it (display space), or null. */
 export const followedDisplayPosition = (scene: Scene, state: JourneyState, space: DisplaySpace): Vec3 | null => {
   const f = state.followed;
+  if (f && inDrawCall(state) && drawCallObject(scene, state).id !== f.objectId) return null;
   const obj = f && scene.objects.find((o) => o.id === f.objectId);
   const p = obj?.mesh.positions[f!.index];
   return p ? transformPoint(space.object(obj!), p) : null;

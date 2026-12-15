@@ -57,7 +57,34 @@ export interface Trace {
   readonly depthTests: readonly DepthTestResult[];
   /** Stage 11. */
   readonly framebuffer: Framebuffer;
+  /** One entry per draw call (one per object, in scene order): what it produced and the frame after it. */
+  readonly drawCalls: readonly DrawCall[];
 }
+
+/** A half-open range [start, end) of positions in one of the trace's arrays. */
+export interface Range {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * One draw call: the CPU binds one object's mesh, sets its uniforms (M, plus the shared V and P)
+ * and asks the GPU to draw it. Everything it produced sits in a contiguous slice of the trace.
+ */
+export interface DrawCall {
+  readonly index: number;
+  readonly objectId: string;
+  /** Slices of `triangles`, `clipped`, `screenTriangles` and `fragments` (also `shaded` and `depthTests`). */
+  readonly triangles: Range;
+  readonly clipped: Range;
+  readonly screenTriangles: Range;
+  readonly fragments: Range;
+  /** The framebuffer as this draw call found it, and as it left it. */
+  readonly before: Framebuffer;
+  readonly after: Framebuffer;
+}
+
+const snapshot = (fb: Framebuffer): Framebuffer => ({ ...fb, color: [...fb.color], depth: [...fb.depth], writer: [...fb.writer] });
 
 /** Run the whole teaching pipeline once and keep every intermediate result. */
 export const runPipeline = (scene: Scene, options: TraceOptions = DEFAULT_TRACE_OPTIONS): Trace => {
@@ -74,8 +101,13 @@ export const runPipeline = (scene: Scene, options: TraceOptions = DEFAULT_TRACE_
   const shaded: ShadedFragment[] = [];
   const depthTests: DepthTestResult[] = [];
   const fb = clearFramebuffer(width, height, scene.background);
+  const drawCalls: DrawCall[] = [];
 
+  // The CPU's draw loop: one draw call per object, all writing into the same framebuffer.
   for (const object of scene.objects) {
+    const before = snapshot(fb);
+    const starts = [triangles.length, clipped.length, screenTriangles.length, fragments.length];
+
     // Stages 1–4: the vertex shader, once per vertex.
     const matrices = objectMatrices(object, view, projection);
     objects.push(matrices);
@@ -119,9 +151,20 @@ export const runPipeline = (scene: Scene, options: TraceOptions = DEFAULT_TRACE_
         }
       }
     }
+
+    drawCalls.push({
+      index: drawCalls.length,
+      objectId: object.id,
+      triangles: { start: starts[0], end: triangles.length },
+      clipped: { start: starts[1], end: clipped.length },
+      screenTriangles: { start: starts[2], end: screenTriangles.length },
+      fragments: { start: starts[3], end: fragments.length },
+      before,
+      after: snapshot(fb),
+    });
   }
 
-  return { scene, options, view, projection, objects, vertices, triangles, clipped, screenTriangles, fragments, shaded, depthTests, framebuffer: fb };
+  return { scene, options, view, projection, objects, vertices, triangles, clipped, screenTriangles, fragments, shaded, depthTests, framebuffer: fb, drawCalls };
 };
 
 /** One vertex's journey through every space, for "follow one vertex". */

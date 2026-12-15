@@ -4,6 +4,7 @@ import { createJourney } from "../journey";
 import {
   cameraControlsViewModel,
   debugDumpViewModel,
+  drawCallQueueViewModel,
   explanationViewModel,
   followedVertexViewModel,
   matrixInspectorViewModel,
@@ -15,6 +16,7 @@ import {
 } from "../viewmodels";
 import { createCameraControls } from "./panels/cameraControls";
 import { renderDebugDump } from "./panels/debugDump";
+import { createDrawCallQueue } from "./panels/drawCallQueue";
 import { renderExplanation, renderVertexTable } from "./panels/explanation";
 import { renderFollowedVertex } from "./panels/followedVertex";
 import { createMatrixInspector } from "./panels/matrixInspector";
@@ -28,8 +30,8 @@ import { WorldView } from "./world/worldView";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const journey = createJourney(defaultScene);
-// Start by following the pyramid's tip, so the vertex panel has something to show straight away.
-journey.followVertex({ objectId: "pyramid", index: 2 });
+// Start by following a corner of the cube (the first draw call), so the vertex panel has something to show straight away.
+journey.followVertex({ objectId: "cube", index: 0 });
 
 const graph = new SceneGraph(worldViewModel(journey.currentScene(), journey.getState()));
 const worldView = new WorldView($("world-view"), graph, (hit) =>
@@ -40,6 +42,7 @@ const stageCanvas = new StageCanvas($("stage-picture"));
 const updateCameraControls = createCameraControls($("camera-controls"), journey);
 const updateScrubBar = createScrubBar($("scrub-bar"), journey);
 const updateMatrixInspector = createMatrixInspector($("inspector"), journey);
+const updateDrawCalls = createDrawCallQueue($("draw-calls"), journey);
 const [back, next, label] = [$<HTMLButtonElement>("back"), $<HTMLButtonElement>("next"), $("stage-label")];
 bindStepper(back, next, journey);
 
@@ -83,10 +86,10 @@ const render = () => {
   $("world-space").textContent = world.spaceName;
   preview.setMatrices(cameraWorldMatrix(scene.camera), viewMatrix(scene.camera), projectionMatrix(scene.camera));
 
-  const timeline = timelineViewModel(state);
+  const timeline = timelineViewModel(state, scene);
   showTimeline(timeline);
   updateStepper(back, next, label, timeline);
-  showExplanation(explanationViewModel(state));
+  showExplanation(explanationViewModel(state, scene));
   // Stages 1 to 4 show the live matrix; the others keep the vertex list.
   if (updateMatrixInspector(matrixInspectorViewModel(t, state))) showVertexTable.reset();
   else showVertexTable(vertexTableViewModel(scene, state));
@@ -99,6 +102,7 @@ const render = () => {
     debugKey = dk;
     renderDebugDump($("debug-dump"), debugDumpViewModel(t, state));
   }
+  updateDrawCalls(drawCallQueueViewModel(t, state));
   const picture = stagePictureViewModel(t, state);
   stageCanvas.update(picture);
   $("gpu-preview").hidden = !picture.showGpuPreview;

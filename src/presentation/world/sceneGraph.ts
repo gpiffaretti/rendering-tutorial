@@ -85,6 +85,15 @@ export class SceneGraph {
       outline.matrix.copy(m);
       outline.matrixWorldNeedsUpdate = true;
       outline.visible = o.selected;
+      // Objects outside the current draw call fade back, so the one being drawn stands out.
+      const material = mesh.material as THREE.MeshLambertMaterial;
+      const faded = o.opacity < 1;
+      if (material.transparent !== faded) {
+        material.transparent = faded;
+        material.depthWrite = !faded;
+        material.needsUpdate = true;
+      }
+      material.opacity = o.opacity;
     }
 
     this.gizmo.matrix.copy(toMatrix4(vm.camera.worldMatrix));

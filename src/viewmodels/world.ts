@@ -10,7 +10,11 @@ import {
   type Vec3,
 } from "../core";
 import type { JourneyState } from "../journey";
+import { drawCallObject, inDrawCall } from "./drawCalls";
 import { displaySpace, followedDisplayPosition } from "./transforms";
+
+/** How visible the objects that the current draw call is not drawing are in the world view. */
+export const OTHER_OBJECT_OPACITY = 0.18;
 
 export interface WorldObjectVM {
   readonly id: string;
@@ -23,6 +27,8 @@ export interface WorldObjectVM {
   /** Model space → where it is drawn (world space, or camera space in stages 2 and 3), column-major. */
   readonly modelMatrix: Mat4;
   readonly selected: boolean;
+  /** 1 for the object being drawn (or every object outside the draw loop); lower for the rest. */
+  readonly opacity: number;
   /** Draw a checkerboard instead of the vertex colour (the ground plane). */
   readonly checker: boolean;
 }
@@ -48,6 +54,7 @@ export interface WorldViewVM {
 /** What the world view should draw for the current scene and journey state. */
 export const worldViewModel = (scene: Scene, state: JourneyState): WorldViewVM => {
   const space = displaySpace(scene, state);
+  const drawing = inDrawCall(state) ? drawCallObject(scene, state).id : null;
   const w = (p: Vec3) => transformPoint(space.world, p);
   const c = frustumCorners(scene.camera);
   const f = {
@@ -70,6 +77,7 @@ export const worldViewModel = (scene: Scene, state: JourneyState): WorldViewVM =
       indices: o.mesh.indices,
       modelMatrix: space.object(o),
       selected: o.id === state.selectedObjectId,
+      opacity: drawing === null || drawing === o.id ? 1 : OTHER_OBJECT_OPACITY,
       checker: o.shading === "checker",
     })),
     camera: { worldMatrix: multiply(space.world, cameraWorldMatrix(scene.camera)), position: f.apex },
