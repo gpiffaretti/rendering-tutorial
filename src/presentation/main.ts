@@ -31,8 +31,11 @@ const worldView = new WorldView($("world-view"), graph, (hit) =>
 const preview = new CameraPreview($("gpu-preview"), graph, defaultScene.camera.aspect);
 const stageCanvas = new StageCanvas($("stage-picture"));
 const updateScrubBar = createScrubBar($("scrub-bar"), journey);
-const updateDrawCalls = createDrawCallQueue($("draw-calls"), journey);
-const [back, next, label] = [$<HTMLButtonElement>("back"), $<HTMLButtonElement>("next"), $("stage-label")];
+// The stage buttons live inside the open draw call in the rail, so keep hold of the element:
+// it leaves the document whenever no draw call is open.
+const timelineRoot = $("timeline");
+const updateDrawCalls = createDrawCallQueue($("draw-calls"), timelineRoot, $("frame-so-far"), journey);
+const [back, next] = [$<HTMLButtonElement>("back"), $<HTMLButtonElement>("next")];
 bindStepper(back, next, journey);
 
 // The CPU pipeline only needs re-running when the camera or an object changes.
@@ -58,7 +61,7 @@ const whenChanged = <T>(render: (vm: T) => void) => {
   show.reset = () => (last = undefined);
   return show;
 };
-const showTimeline = whenChanged((vm: ReturnType<typeof timelineViewModel>) => renderTimeline($("timeline"), vm, journey));
+const showTimeline = whenChanged((vm: ReturnType<typeof timelineViewModel>) => renderTimeline(timelineRoot, vm, journey));
 const showExplanation = whenChanged((vm: ReturnType<typeof explanationViewModel>) => renderExplanation($("explanation"), vm));
 
 let lastViewKey: string | null = null;
@@ -101,7 +104,7 @@ const render = () => {
 
   const timeline = timelineViewModel(state, scene);
   showTimeline(timeline);
-  updateStepper(back, next, label, timeline);
+  updateStepper(back, next, timeline);
   showExplanation(explanationViewModel(state, scene));
   updateScrubBar(scrubViewModel(state));
 

@@ -14,13 +14,12 @@
 html, body { margin: 0; height: 100%; }
 #app { display: grid; grid-template-rows: auto 1fr; height: 100vh; gap: 8px; padding: 8px; }
 
-.topbar { display: flex; flex-direction: column; gap: 6px; }
-.frame-row, .steps-row { display: flex; align-items: center; gap: 16px; }
-.steps-row { padding: 6px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+/* One rail: scene, draw calls (the current one open, holding its stages), final frame; then Back/Next */
+.topbar { display: flex; align-items: center; gap: 16px; padding: 6px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
 .brand { font-weight: 600; white-space: nowrap; }
-.timeline { display: flex; gap: 12px; flex: 1; overflow-x: auto; }
-.chapter { display: flex; flex-direction: column; gap: 4px; }
-.chapter-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.rail { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; }
+.timeline { display: flex; gap: 8px; }
+.chapter { display: flex; }
 .chapter-stages { display: flex; gap: 3px; }
 .stage-dot {
   border: 1px solid var(--border); background: var(--panel); color: var(--muted);
@@ -29,7 +28,8 @@ html, body { margin: 0; height: 100%; }
 .stage-dot.done { border-color: var(--done); color: var(--text); }
 .stage-dot.current { background: var(--accent); border-color: var(--accent); color: #1a1a1a; font-weight: 600; }
 .stepper { display: flex; align-items: center; gap: 8px; }
-.stage-label { font-size: 13px; color: var(--muted); min-width: 86px; text-align: center; }
+button.primary { background: var(--done); border-color: var(--done); color: #0b1020; font-weight: 600; }
+button.primary:disabled { background: var(--panel); border-color: var(--border); color: var(--text); }
 button {
   background: var(--panel); color: var(--text); border: 1px solid var(--border);
   border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit;
@@ -143,14 +143,16 @@ button.small { font-size: 11px; padding: 3px 8px; }
 /* Draw calls: the frame-level steps above the pipeline stages */
 .stage-dot.loop { border-bottom: 2px solid rgba(79, 140, 255, 0.55); }
 .stage-dot.current.loop { border-bottom-color: #1a1a1a; }
-.draw-calls { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
-.drawcall-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .drawcall-chip { font-size: 13px; padding: 5px 12px; border-radius: 999px; color: var(--muted); white-space: nowrap; }
 .drawcall-chip.done { border-color: var(--done); color: var(--text); }
 .drawcall-chip.current { background: var(--accent); border-color: var(--accent); color: #1a1a1a; font-weight: 600; }
-.drawcall-arrow { color: var(--muted); }
-.drawcall-skip[hidden] { display: none; }
-.drawcall-figure { margin: 0 0 0 auto; display: flex; align-items: center; gap: 8px; }
-.drawcall-frame { width: 64px; height: 48px; image-rendering: pixelated; border: 1px solid var(--border); }
-.drawcall-frame-label { font-size: 11px; color: var(--muted); max-width: 130px; }
-.drawcall-group-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.drawcall-link { width: 12px; height: 2px; background: var(--border); flex-shrink: 0; }
+.drawcall-open { display: flex; align-items: center; gap: 10px; padding: 3px 4px 3px 12px; border: 2px solid var(--accent); border-radius: 999px; background: rgba(245, 185, 66, 0.08); }
+.drawcall-open-name { font-size: 13px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+/* The frame so far, in a corner of the world view */
+.frame-pip { position: absolute; right: 10px; bottom: 10px; margin: 0; padding: 6px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; z-index: 2; pointer-events: none; }
+.frame-pip[hidden] { display: none; }
+.drawcall-frame { width: 128px; height: 96px; image-rendering: pixelated; display: block; }
+.drawcall-frame-label { font-size: 11px; color: var(--muted); max-width: 128px; }
+/* Narrower windows: the rail needs the room more than the title does. */
+@media (max-width: 1450px) { .brand { display: none; } }

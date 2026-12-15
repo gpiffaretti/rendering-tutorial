@@ -7,8 +7,7 @@ export const renderTimeline = (root: HTMLElement, vm: TimelineVM, journey: Journ
     ...vm.chapters.map((chapter) =>
       h(
         "div",
-        { class: "chapter" },
-        h("div", { class: "chapter-title" }, chapter.title),
+        { class: "chapter", title: chapter.title },
         h(
           "div",
           { class: "chapter-stages" },
@@ -43,8 +42,8 @@ export const bindStepper = (back: HTMLButtonElement, next: HTMLButtonElement, jo
   });
 };
 
-export const updateStepper = (back: HTMLButtonElement, next: HTMLButtonElement, label: HTMLElement, vm: TimelineVM): void => {
+export const updateStepper = (back: HTMLButtonElement, next: HTMLButtonElement, vm: TimelineVM): void => {
   back.disabled = !vm.canBack;
   next.disabled = !vm.canNext;
-  label.textContent = vm.label;
+  next.title = vm.label;
 };

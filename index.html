@@ -9,23 +9,18 @@
   <body>
     <div id="app">
       <header class="topbar">
-        <div class="frame-row">
-          <div class="brand">From 3D scene to 2D frame</div>
-          <nav id="draw-calls" class="draw-calls" aria-label="Draw calls"></nav>
-        </div>
-        <div class="steps-row">
-          <nav id="timeline" class="timeline" aria-label="Pipeline stages"></nav>
-          <div class="stepper">
-            <button id="back" type="button">← Back</button>
-            <span id="stage-label" class="stage-label"></span>
-            <button id="next" type="button">Next →</button>
-          </div>
+        <div class="brand">From 3D scene to 2D frame</div>
+        <nav id="draw-calls" class="rail" aria-label="Draw calls and pipeline stages"></nav>
+        <div id="timeline" class="timeline"></div>
+        <div class="stepper">
+          <button id="back" type="button">← Back</button>
+          <button id="next" type="button" class="primary">Next →</button>
         </div>
       </header>
       <main class="views">
         <section class="panel world-panel">
           <div class="panel-title">World view <span id="world-space" class="space-tag"></span> <span id="world-hint" class="hint"></span></div>
-          <div id="world-view" class="canvas-host"><canvas id="final-frame" class="final-frame" hidden></canvas></div>
+          <div id="world-view" class="canvas-host"><canvas id="final-frame" class="final-frame" hidden></canvas><figure id="frame-so-far" class="frame-pip"></figure></div>
         </section>
         <div class="right-column">
           <section class="panel stage-panel">
