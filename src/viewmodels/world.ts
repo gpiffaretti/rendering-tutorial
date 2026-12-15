@@ -27,7 +27,7 @@ export interface WorldObjectVM {
   /** Model space → where it is drawn (world space, or camera space in stages 2 and 3), column-major. */
   readonly modelMatrix: Mat4;
   readonly selected: boolean;
-  /** 1 for the object being drawn (or every object outside the draw loop); lower for the rest. */
+  /** 1 for the object being drawn (or every object outside the draw loop); lower for the rest, 0 to hide. */
   readonly opacity: number;
   /** Draw a checkerboard instead of the vertex colour (the ground plane). */
   readonly checker: boolean;
@@ -47,6 +47,8 @@ export interface WorldViewVM {
   readonly light: { readonly direction: Vec3 };
   /** The followed vertex, where it is drawn right now. */
   readonly followed: Vec3 | null;
+  /** False when the view shows a mesh in its own model space, where the camera has no place. */
+  readonly showCamera: boolean;
   /** Which space the world view is showing, such as "Camera space". */
   readonly spaceName: string;
 }
@@ -77,7 +79,8 @@ export const worldViewModel = (scene: Scene, state: JourneyState): WorldViewVM =
       indices: o.mesh.indices,
       modelMatrix: space.object(o),
       selected: o.id === state.selectedObjectId,
-      opacity: drawing === null || drawing === o.id ? 1 : OTHER_OBJECT_OPACITY,
+      // In model space only the draw call's own mesh exists; elsewhere the others fade back.
+      opacity: drawing === null || drawing === o.id ? 1 : space.modelSpace ? 0 : OTHER_OBJECT_OPACITY,
       checker: o.shading === "checker",
     })),
     camera: { worldMatrix: multiply(space.world, cameraWorldMatrix(scene.camera)), position: f.apex },
@@ -85,6 +88,7 @@ export const worldViewModel = (scene: Scene, state: JourneyState): WorldViewVM =
     nearPlane: f.near,
     light: { direction: transformDirection(space.world, scene.light.direction) },
     followed: followedDisplayPosition(scene, state, space),
+    showCamera: !space.modelSpace,
     spaceName: space.name,
   };
 };

@@ -94,7 +94,9 @@ export class SceneGraph {
         material.needsUpdate = true;
       }
       material.opacity = o.opacity;
+      mesh.visible = o.opacity > 0;
     }
+    this.gizmo.visible = this.frustumLines.visible = this.nearPlane.visible = vm.showCamera;
 
     this.gizmo.matrix.copy(toMatrix4(vm.camera.worldMatrix));
     this.gizmo.matrixWorldNeedsUpdate = true;

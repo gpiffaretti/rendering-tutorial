@@ -45,7 +45,7 @@ describe("matrix inspector", () => {
   });
 
   it("is only shown for the vertex shader's stages", () => {
-    expect(matrixInspectorViewModel(trace, setup("scene").getState())).toBeNull();
+    expect(matrixInspectorViewModel(trace, createJourney(defaultScene).getState())).toBeNull();
     expect(matrixInspectorViewModel(trace, setup("vertexShader").getState())!.title).toContain("P · V · M");
     expect(matrixInspectorViewModel(trace, setup("assembly").getState())).toBeNull();
   });
@@ -72,9 +72,35 @@ describe("world view during the transformations", () => {
     p.forEach((c, i) => expect(c).toBeCloseTo(expected[i], 9));
   });
 
-  it("starts every object at the origin when the Model transition starts", () => {
+  it("starts the draw call's object at the origin when the Model transition starts, and leaves the others in place", () => {
     const vm = worldViewModel(defaultScene, setup("model", 0).getState());
     expect(vm.followed).toEqual([0, 1, 0]);
+    const cube = defaultScene.objects[0];
+    expect(vm.objects.find((o) => o.id === "cube")!.modelMatrix).toEqual(modelMatrix(cube.transform.position, cube.transform.rotationDeg, cube.transform.scale));
+  });
+
+  it("shows only the draw call's mesh, in model space, at the Draw call stage", () => {
+    const vm = worldViewModel(defaultScene, setup("drawCall").getState());
+    expect(vm.showCamera).toBe(false);
+    expect(vm.spaceName).toMatch(/^Model space/);
+    expect(vm.objects.map((o) => o.opacity)).toEqual(defaultScene.objects.map((o) => (o.id === "pyramid" ? 1 : 0)));
+    expect(vm.objects.find((o) => o.id === "pyramid")!.modelMatrix).toEqual(modelMatrix([0, 0, 0], [0, 0, 0], [1, 1, 1]));
+    expect(vm.followed).toEqual(pyramid.mesh.positions[2]);
+  });
+
+  it("fades the objects that are not in the current draw call", () => {
+    const loop = worldViewModel(defaultScene, setup("assembly").getState());
+    expect(loop.objects.map((o) => o.opacity === 1)).toEqual(defaultScene.objects.map((o) => o.id === "pyramid"));
+    expect(loop.showCamera).toBe(true);
+    const whole = worldViewModel(defaultScene, createJourney(defaultScene).getState()); // stage 0, the whole scene
+    expect(whole.objects.every((o) => o.opacity === 1)).toBe(true);
+  });
+
+  it("hides the followed vertex while another object's draw call runs", () => {
+    const j = setup("view");
+    j.goToDrawCall(0);
+    expect(worldViewModel(defaultScene, j.getState()).followed).toBeNull();
+    expect(followedVertexViewModel(trace, j.getState())!.notes[0]).toMatch(/draw call 2/);
   });
 });
 

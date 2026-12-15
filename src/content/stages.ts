@@ -17,8 +17,9 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "A draw call: the CPU asks the GPU to draw one mesh.",
     body: [
       "The CPU points the GPU at the object's vertex buffer and index buffer, which sit in GPU memory in model space and never change. It also sets the uniforms: the object's Model matrix, and the camera's View and Projection matrices, which are the same for every draw call.",
-      "Then it says \"draw these triangles\". From here until the depth test, everything happens to this one object. The faded objects in the world view are waiting for their own draw call, or have had it already.",
-      "Use the draw-call list above the picture to jump between draw calls, or skip ahead to the next one.",
+      "Then it says \"draw these triangles\". From here until the depth test, everything happens to this one object.",
+      "The world view shows the mesh the way the GPU receives it: in model space, around its own origin, with no other objects and no camera. In the next stage the Model matrix moves it into the world.",
+      "Use the draw calls in the top bar to jump between them, or skip ahead to the next one.",
     ],
   },
   model: {

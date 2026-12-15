@@ -33,9 +33,10 @@ export const createDrawCallQueue = (root: HTMLElement, journey: Journey) => {
       chips.replaceChildren(
         step("Scene", vm.scene.current ? "current" : "done", "Stage 0: the whole scene", () => journey.goToStage(0)),
         arrow(),
+        h("span", { class: "drawcall-group-label" }, "Draw calls"),
         ...vm.items.map((item) => {
           const mark = item.status === "done" ? "✓" : item.status === "current" ? "▶" : "○";
-          return step(`${mark} Draw call ${item.index + 1}: ${item.name}`, item.status, `Draw call ${item.index + 1}: ${item.name}`, () => journey.goToDrawCall(item.index));
+          return step(`${mark} ${item.index + 1} · ${item.name}`, item.status, `Draw call ${item.index + 1}: ${item.name}`, () => journey.goToDrawCall(item.index));
         }),
         arrow(),
         step("Final frame", vm.final.current ? "current" : "", `Stage ${FINAL}: the finished frame`, () => journey.goToStage(FINAL)),

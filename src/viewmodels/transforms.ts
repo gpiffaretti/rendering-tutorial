@@ -51,10 +51,17 @@ export interface DisplaySpace {
   readonly name: string;
   readonly world: Mat4;
   readonly object: (o: SceneObject) => Mat4;
+  /** True when only the current object is shown, in its own model space (no camera, no other objects). */
+  readonly modelSpace?: boolean;
 }
 
 export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace => {
   const id = stageId(state);
+  if (id === "drawCall") {
+    // The mesh as the draw call hands it over: model space, around the object's own origin.
+    const o = drawCallObject(scene, state);
+    return { name: `Model space: the ${o.name.toLowerCase()}'s own coordinates`, world: identity(), object: () => identity(), modelSpace: true };
+  }
   if (id === "model") {
     // Only the current draw call's object is being transformed; the rest of the scene stays put.
     const current = drawCallObject(scene, state).id;
