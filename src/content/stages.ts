@@ -38,11 +38,11 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     ],
   },
   projection: {
-    summary: "The Projection matrix turns the camera's view pyramid into clip space.",
+    summary: "The Projection matrix fits the camera's frustum into a box of unit size: −1 to 1 on every axis.",
     body: [
-      "Points get a fourth number, w, which holds how far in front of the camera they are. A point is inside the view when x, y and z all lie between −w and w.",
-      "The world view shows the result after dividing by w (stage 8 does that for real): the frustum squashes into the −1..1 box, and the vertices squash with it. Far things shrink, and depth bunches up towards the far side of the box. The box is drawn at its true size, 2 units across, so once the squash is done the view moves in on it.",
-      "In the x-against-w picture, watch the orange vertex: its w grows from 1 to its distance from the camera.",
+      "The frustum is the slice of the world the camera can see: a pyramid with its tip cut off, narrow at the near plane and wide at the far plane. The Projection matrix reshapes it into a simple box, the same for every camera: the near plane lands on one face, the far plane on the opposite one, and the sides become straight walls. Anything inside the frustum ends up inside the box.",
+      "To make a pyramid into a box, the far end has to shrink more than the near end. A matrix can't divide, so it gives each point a fourth number, w, its distance in front of the camera, and the GPU divides by w later (stage 8). That division is what shrinks far things, and why a point counts as inside when x, y and z all lie between −w and w.",
+      "Play it in the world view: first the frustum squashes into the box and the mesh squashes with it, then the view zooms in on the box, which is drawn at its true size, 2 units across. Depth bunches up towards the far side. In the x-against-w picture, watch the orange vertex's w grow from 1 to its distance from the camera.",
     ],
   },
   vertexShader: {
