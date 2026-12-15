@@ -13,7 +13,7 @@ export class WorldView {
   constructor(
     private readonly host: HTMLElement,
     private readonly graph: SceneGraph,
-    private readonly onPick: (objectId: string | null) => void,
+    private readonly onPick: (hit: { objectId: string; vertex: number } | null) => void,
   ) {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
@@ -52,7 +52,7 @@ export class WorldView {
     this.requestRender();
   }
 
-  /** A click (not a drag) selects the object under the pointer, or clears the selection. */
+  /** A click (not a drag) picks the vertex nearest the point clicked on an object, or nothing. */
   private setupPicking(): void {
     const el = this.renderer.domElement;
     let down: { x: number; y: number } | null = null;
@@ -63,7 +63,13 @@ export class WorldView {
       const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
       this.raycaster.setFromCamera(ndc, this.camera);
       const hit = this.raycaster.intersectObjects(this.graph.pickables, false)[0];
-      this.onPick((hit?.object.userData.objectId as string | undefined) ?? null);
+      if (!hit?.face) return this.onPick(null);
+      const mesh = hit.object as THREE.Mesh;
+      const pos = mesh.geometry.getAttribute("position");
+      const corner = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      const { a, b, c } = hit.face;
+      const vertex = [a, b, c].reduce((best, i) => (corner(i).distanceTo(hit.point) < corner(best).distanceTo(hit.point) ? i : best));
+      this.onPick({ objectId: mesh.userData.objectId as string, vertex });
     });
   }
 }

@@ -23,7 +23,7 @@ The code is split into four layers, and dependencies only point downward. ESLint
 | Layer | Folder | Contains | May import |
 | --- | --- | --- | --- |
 | Core | `src/core`, `src/content` | Scene data, vector and matrix maths, the CPU teaching pipeline (`src/core/pipeline`) and its `trace`, stage list, stage text | Nothing app-specific: no three.js, no DOM, no UI framework |
-| Journey | `src/journey` | Tutorial state and actions: current stage, scrub, mode, selection, camera settings | Core |
+| Journey | `src/journey` | Tutorial state and actions: current stage, scrub and playback, mode, selection, followed vertex, camera settings, object changes | Core |
 | View models | `src/viewmodels` | Pure functions turning scene + journey state into "what to show" | Core, Journey |
 | Presentation | `src/presentation` | three.js views, panels, layout. Reads view models, calls journey actions | Everything |
 
@@ -34,7 +34,7 @@ The pipeline's conventions: matrices are column-major (same as WebGL and three.j
 1. **Skeleton** (done): project setup, scene definition, world view with orbit controls, camera gizmo and frustum, camera preview, stage timeline shell.
 2. **Teaching pipeline, maths only** (done): every stage from vertex shader to final frame computed on the CPU in `src/core/pipeline`, `runPipeline` keeps every intermediate result, tests cross-check it against three.js. A "Debug: CPU pipeline trace" drawer under the stage view shows the CPU frame and per-stage counts.
 3. **Vertical slice** (done): the stage view draws a basic 2D picture for every stage, 0 to 11, from the trace (`src/viewmodels/stagePicture.ts` describes the shapes, `src/presentation/stage/stageCanvas.ts` draws them), with short placeholder text per stage. Stage 11 shows the CPU frame beside the GPU render.
-4. Transformations chapter polished.
+4. **Transformations chapter polished** (done): stages 1 to 3 animate with a play button and scrub slider. Each in-between picture comes from a real blended matrix (`src/core/transitions.ts`): the Model matrix scales, then rotates, then translates; the View matrix slides the camera to the origin, then turns it (quaternion slerp); the Projection matrix blends from a depth flip into P. The world view follows along (camera space in stages 2 and 3). A live matrix inspector (stages 1 to 4) explains each group of cells on hover and has sliders to change an object. Click a corner in the world view to follow that vertex through every space.
 5. Pixels chapter polished.
 6. Content and polish.
 7. Extras.

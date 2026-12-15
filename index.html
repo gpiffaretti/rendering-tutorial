@@ -19,7 +19,7 @@
       </header>
       <main class="views">
         <section class="panel world-panel">
-          <div class="panel-title">World view <span class="hint">drag to orbit · scroll to zoom · click an object</span></div>
+          <div class="panel-title">World view <span id="world-space" class="space-tag"></span> <span class="hint">drag to orbit · scroll to zoom · click a corner to follow it</span></div>
           <div id="world-view" class="canvas-host"></div>
         </section>
         <section class="panel stage-panel">
@@ -29,6 +29,7 @@
             <div id="gpu-preview" class="gpu-preview" hidden></div>
           </div>
           <div id="stage-note" class="stage-note"></div>
+          <div id="scrub-bar" class="scrub-bar" hidden></div>
           <details class="debug-dump">
             <summary>Debug: CPU pipeline trace</summary>
             <div id="debug-dump"></div>
@@ -38,6 +39,7 @@
       <footer class="bottom">
         <section id="explanation" class="panel explanation"></section>
         <section id="inspector" class="panel inspector"></section>
+        <section id="followed" class="panel followed"></section>
         <section id="camera-controls" class="panel camera-controls"></section>
       </footer>
     </div>
