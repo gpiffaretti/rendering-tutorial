@@ -91,6 +91,7 @@ const render = () => {
   }
   lastViewKey = viewKey;
   graph.update(world);
+  worldView.setFocus(world.focus);
   worldView.setScreenFit(world.screen && { amount: world.screen.amount, halfX: world.screen.halfX, halfY: world.screen.halfY });
   worldView.requestRender();
   showFinalFrame(world.finalFrame);

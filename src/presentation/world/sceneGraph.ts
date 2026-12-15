@@ -45,6 +45,8 @@ export class SceneGraph {
   /** The −1..1 clip box, shown from the Projection stage on. */
   private readonly clipBox: THREE.LineSegments;
   private readonly light = new THREE.DirectionalLight(0xffffff, 1.6);
+  /** World axes at the origin (shrunk with the marker when the view moves in on the −1..1 box). */
+  private readonly worldAxes = new THREE.AxesHelper(1.5);
   /** The followed vertex: drawn on top of everything so it never hides behind its own mesh. */
   private readonly followMarker = new THREE.Mesh(
     new THREE.SphereGeometry(0.14, 16, 12),
@@ -103,7 +105,7 @@ export class SceneGraph {
     }
     this.buildGizmo();
     // World axes at the origin, so it is visible where the camera ends up in stage 2.
-    const worldAxes = new THREE.AxesHelper(1.5);
+    const worldAxes = this.worldAxes;
     worldAxes.layers.set(HELPER_LAYER);
     this.followMarker.layers.set(HELPER_LAYER);
     this.followMarker.renderOrder = 10;
@@ -205,6 +207,9 @@ export class SceneGraph {
 
     this.followMarker.visible = vm.followed !== null;
     if (vm.followed) this.followMarker.position.set(...vm.followed);
+    // The view moves about 4× closer to the −1..1 box, so shrink the marker and axes to match.
+    this.followMarker.scale.setScalar(1 - 0.7 * vm.focus);
+    this.worldAxes.scale.setScalar(1 - 0.5 * vm.focus);
 
     const d = vm.light.direction;
     this.light.position.set(-d[0] * 10, -d[1] * 10, -d[2] * 10);

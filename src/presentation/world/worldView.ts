@@ -23,6 +23,8 @@ const MARGIN = 1.04;
 /** Where the world view starts, and goes back to at each new draw call. */
 const HOME = { position: new THREE.Vector3(13, 9, 14), target: new THREE.Vector3(0, 0, -2) };
 const smooth = (t: number) => t * t * (3 - 2 * t);
+/** How far from the −1..1 box the view ends up once it has moved in (from the box's centre). */
+const FOCUS_DISTANCE = 5.2;
 
 /** The orbitable "god's eye" view: the scene from outside, with the camera and its frustum. */
 export class WorldView {
@@ -38,6 +40,9 @@ export class WorldView {
   private saved: { position: THREE.Vector3; target: THREE.Vector3; fov: number } | null = null;
   private fit: ScreenFit | null = null;
   private fitKey = "";
+  /** The view before moving in on the −1..1 box, and how far in it has moved. */
+  private focusBase: { position: THREE.Vector3; target: THREE.Vector3 } | null = null;
+  private focusKey = "";
 
   constructor(
     private readonly host: HTMLElement,
@@ -79,6 +84,8 @@ export class WorldView {
   resetView(): void {
     this.saved = null;
     this.fitKey = "";
+    this.focusBase = null;
+    this.focusKey = "";
     this.active = this.camera;
     this.camera.position.copy(HOME.position);
     this.camera.up.set(0, 1, 0);
@@ -91,6 +98,37 @@ export class WorldView {
     this.controls.update();
     // A fit still in force (the pixel steps) starts again from the home view.
     this.applyFit();
+    this.requestRender();
+  }
+
+  /**
+   * Move in on the −1..1 box as the projection squashes the scene into it: keep the learner's
+   * viewing direction, aim at the box's centre and come close enough for the box to fill the
+   * view. 0 hands the view back. Orbiting stays on; the camera only moves when `amount` changes.
+   */
+  setFocus(amount: number): void {
+    const key = `${amount}:${this.camera.aspect}`;
+    if (this.fit || key === this.focusKey) return;
+    this.focusKey = key;
+    const cam = this.camera;
+    if (amount <= 0) {
+      if (this.focusBase) {
+        cam.position.copy(this.focusBase.position);
+        this.controls.target.copy(this.focusBase.target);
+        this.focusBase = null;
+        this.controls.update();
+        this.requestRender();
+      }
+      return;
+    }
+    this.focusBase ??= { position: cam.position.clone(), target: this.controls.target.clone() };
+    const t = smooth(Math.min(1, amount));
+    const fromDir = this.focusBase.position.clone().sub(this.focusBase.target);
+    // Wide panels need less distance for the box to fill the height.
+    const dist = fromDir.length() + (FOCUS_DISTANCE / Math.min(1, Math.max(0.6, cam.aspect)) - fromDir.length()) * t;
+    this.controls.target.lerpVectors(this.focusBase.target, new THREE.Vector3(0, 0, 0), t);
+    cam.position.copy(this.controls.target).addScaledVector(fromDir.normalize(), dist);
+    this.controls.update();
     this.requestRender();
   }
 

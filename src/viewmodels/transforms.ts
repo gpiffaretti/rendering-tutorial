@@ -72,13 +72,18 @@ export interface DisplaySpace {
   readonly ndcScale?: Vec3;
   /** 0..1: how far the box has turned into the pixel grid (viewport stage and after). */
   readonly screen?: number;
+  /**
+   * 0..1: how far the world-view camera should have moved in on the −1..1 box. The box is drawn
+   * at its true size, small next to the scene, so the view closes in as the frustum squashes.
+   */
+  readonly focus?: number;
 }
 
 /** How thick the depth range is drawn once the box has become the pixel grid. */
 export const SCREEN_DEPTH_THICKNESS = 0.6;
 
-/** The world view draws NDC this many times larger, so the −1..1 box is about the size of the scene. */
-export const NDC_DISPLAY_SCALE = 3;
+/** The world view draws NDC at its true size: the −1..1 box is 2 units across (the camera moves in instead). */
+export const NDC_DISPLAY_SCALE = 1;
 
 /** Stages whose results live in clip space or NDC: from the Projection matrix to the depth test. */
 const CLIP_SPACE_STAGES = new Set(["projection", "vertexShader", "assembly", "clipping", "divide", "viewport", "rasterize", "depthTest", "fragment"]);
@@ -117,8 +122,8 @@ export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace =>
           ? `Screen: ${width}×${height} pixels, depth kept (drawn thin)`
           : v > 0
             ? "NDC → screen pixels"
-            : `Clip space ÷ w (NDC), drawn ${NDC_DISPLAY_SCALE}× larger`;
-    return { name, world, object: (o) => multiply(world, objectModel(o)), projective: true, ndcScale: [k * ax, k, k * az], screen: v };
+            : "Clip space ÷ w (NDC): the −1..1 box";
+    return { name, world, object: (o) => multiply(world, objectModel(o)), projective: true, ndcScale: [k * ax, k, k * az], screen: v, focus: p };
   }
   if (id === "view") {
     const v = viewMatrixAt(scene.camera, state.scrub);

@@ -64,6 +64,8 @@ export interface WorldViewVM {
   readonly overlay: DrawCallOverlayVM | null;
   /** The pixel grid the −1..1 box turns into at the viewport stage, and the pixels written on it. */
   readonly screen: ScreenGridVM | null;
+  /** 0..1: how far the camera has moved in on the −1..1 box (from the Projection stage on). */
+  readonly focus: number;
   /** Which space the world view is showing, such as "Camera space". */
   readonly spaceName: string;
   /** At the final stage the panel shows the finished CPU frame instead of the 3D view (null otherwise). */
@@ -256,6 +258,7 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
     })),
     overlay,
     screen,
+    focus: space.focus ?? 0,
     camera: { worldMatrix: multiply(space.world, cameraWorldMatrix(scene.camera)), position: f.apex },
     frustumEdges: edges,
     nearPlane: f.near,
