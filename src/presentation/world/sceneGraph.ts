@@ -16,6 +16,8 @@ export class SceneGraph {
   private readonly gizmo = new THREE.Group();
   private readonly frustumLines: THREE.LineSegments;
   private readonly nearPlane: THREE.Mesh;
+  /** The −1..1 clip box, shown from the Projection stage on. */
+  private readonly clipBox: THREE.LineSegments;
   private readonly light = new THREE.DirectionalLight(0xffffff, 1.6);
   /** The followed vertex: drawn on top of everything so it never hides behind its own mesh. */
   private readonly followMarker = new THREE.Mesh(
@@ -33,6 +35,8 @@ export class SceneGraph {
         : new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: o.id !== "sphere" });
       const mesh = new THREE.Mesh(toGeometry(o), material);
       mesh.matrixAutoUpdate = false;
+      // Projective matrices (stages 4 on) break three.js's bounding-sphere culling, so never cull.
+      mesh.frustumCulled = false;
       mesh.userData.objectId = o.id;
       this.scene.add(mesh);
       this.meshes.set(o.id, mesh);
@@ -42,6 +46,7 @@ export class SceneGraph {
         new THREE.LineBasicMaterial({ color: 0xf5b942 }),
       );
       outline.matrixAutoUpdate = false;
+      outline.frustumCulled = false;
       outline.layers.set(HELPER_LAYER);
       this.scene.add(outline);
       this.outlines.set(o.id, outline);
@@ -62,7 +67,11 @@ export class SceneGraph {
       new THREE.BufferGeometry(),
       new THREE.MeshBasicMaterial({ color: 0xf5b942, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }),
     );
-    for (const helper of [this.frustumLines, this.nearPlane]) {
+    this.clipBox = new THREE.LineSegments(
+      new THREE.BufferGeometry(),
+      new THREE.LineDashedMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, dashSize: 0.25, gapSize: 0.15 }),
+    );
+    for (const helper of [this.frustumLines, this.nearPlane, this.clipBox]) {
       helper.layers.set(HELPER_LAYER);
       helper.frustumCulled = false;
       this.scene.add(helper);
@@ -96,7 +105,15 @@ export class SceneGraph {
       material.opacity = o.opacity;
       mesh.visible = o.opacity > 0;
     }
-    this.gizmo.visible = this.frustumLines.visible = this.nearPlane.visible = vm.showCamera;
+    this.gizmo.visible = vm.showCamera;
+    this.frustumLines.visible = vm.showFrustum;
+    // In clip space the filled near plane would cover the box's front face and hide the meshes.
+    this.nearPlane.visible = vm.showFrustum && vm.clipBoxEdges.length === 0;
+    this.clipBox.visible = vm.clipBoxEdges.length > 0;
+    if (this.clipBox.visible) {
+      this.clipBox.geometry.setAttribute("position", new THREE.Float32BufferAttribute(vm.clipBoxEdges.flatMap(([a, b]) => [...a, ...b]), 3));
+      this.clipBox.computeLineDistances();
+    }
 
     this.gizmo.matrix.copy(toMatrix4(vm.camera.worldMatrix));
     this.gizmo.matrixWorldNeedsUpdate = true;

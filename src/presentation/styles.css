@@ -131,7 +131,7 @@ button.small { font-size: 11px; padding: 3px 8px; }
 .follow-note { font-size: 12px; margin: 6px 0 0; color: var(--text); }
 
 /* Layout: world view on the left, full height; stage view and explanation stacked on the right */
-.views { grid-template-columns: 1.15fr 1fr; }
+.views { grid-template-columns: 1.7fr 1fr; }
 .world-panel { min-height: 0; }
 .right-column { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .right-column .stage-panel { flex: 3 1 0; }

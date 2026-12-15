@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { at, defaultScene, modelMatrix, runPipeline, stageIndexOf, type StageId } from "../core";
+import { at, defaultScene, modelMatrix, multiply, runPipeline, stageIndexOf, viewMatrix, type StageId } from "../core";
 import { createJourney } from "../journey";
 import { stagePictureViewModel } from "./stagePicture";
-import { followedVertexViewModel, matrixInspectorViewModel, num, scrubViewModel, vecText } from "./transforms";
+import { followedVertexViewModel, matrixInspectorViewModel, NDC_DISPLAY_SCALE, num, scrubViewModel, vecText } from "./transforms";
 import { worldViewModel } from "./world";
 
 /** The journey at a stage of the pyramid's draw call (the second one), with the pyramid's tip followed. */
@@ -88,10 +88,29 @@ describe("world view during the transformations", () => {
     expect(vm.followed).toEqual(pyramid.mesh.positions[2]);
   });
 
+  it("squashes the frustum into the −1..1 box during the Projection stage", () => {
+    const k = NDC_DISPLAY_SCALE;
+    const start = worldViewModel(defaultScene, setup("projection", 0).getState());
+    const v = viewMatrix(defaultScene.camera);
+    const cube = defaultScene.objects[0];
+    // At the start it is plain camera space.
+    expect(start.objects[0].modelMatrix.map((x) => +x.toFixed(9))).toEqual(
+      multiply(v, modelMatrix(cube.transform.position, cube.transform.rotationDeg, cube.transform.scale)).map((x) => +x.toFixed(9)),
+    );
+    const end = worldViewModel(defaultScene, setup("projection", 1).getState());
+    expect(end.showCamera).toBe(false);
+    expect(end.clipBoxEdges).toHaveLength(12);
+    // Every frustum corner lands on a corner of the (scaled) box.
+    for (const [a, b] of end.frustumEdges) for (const p of [a, b]) p.forEach((c) => expect(Math.abs(c)).toBeCloseTo(k, 6));
+    // The followed vertex sits at its NDC position, depth flipped back to point away from the viewer.
+    const ndc = trace.vertices.pyramid[2].clip;
+    end.followed!.forEach((c, i) => expect(c).toBeCloseTo((ndc[i] / ndc[3]) * k * (i === 2 ? -1 : 1), 6));
+  });
+
   it("fades the objects that are not in the current draw call", () => {
     const loop = worldViewModel(defaultScene, setup("assembly").getState());
     expect(loop.objects.map((o) => o.opacity === 1)).toEqual(defaultScene.objects.map((o) => o.id === "pyramid"));
-    expect(loop.showCamera).toBe(true);
+    expect(loop.showFrustum).toBe(true);
     const whole = worldViewModel(defaultScene, createJourney(defaultScene).getState()); // stage 0, the whole scene
     expect(whole.objects.every((o) => o.opacity === 1)).toBe(true);
   });

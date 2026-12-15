@@ -1,6 +1,7 @@
 import {
   activePhase,
   at,
+  DEPTH_FLIP,
   followVertex,
   identity,
   insideClipVolume,
@@ -8,7 +9,11 @@ import {
   modelMatrix,
   modelMatrixAt,
   multiply,
+  multiplyAll,
+  phaseProgress,
+  PROJECTION_PHASES,
   projectionMatrixAt,
+  scaling,
   stageIndexOf,
   STAGES,
   toPoint4,
@@ -53,7 +58,20 @@ export interface DisplaySpace {
   readonly object: (o: SceneObject) => Mat4;
   /** True when only the current object is shown, in its own model space (no camera, no other objects). */
   readonly modelSpace?: boolean;
+  /**
+   * True when the view shows clip space after the divide by w (NDC), or on the way there.
+   * The camera itself has no place there: its position goes off to infinity.
+   */
+  readonly projective?: boolean;
+  /** How much larger than true size the −1..1 box is drawn (NDC is small next to the scene). */
+  readonly ndcScale?: number;
 }
+
+/** The world view draws NDC this many times larger, so the −1..1 box is about the size of the scene. */
+export const NDC_DISPLAY_SCALE = 3;
+
+/** Stages whose results live in clip space or NDC: from the Projection matrix to the depth test. */
+const CLIP_SPACE_STAGES = new Set(["projection", "vertexShader", "assembly", "clipping", "divide", "viewport", "rasterize", "fragment"]);
 
 export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace => {
   const id = stageId(state);
@@ -67,9 +85,23 @@ export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace =>
     const current = drawCallObject(scene, state).id;
     return { name: "World space", world: identity(), object: (o) => (o.id === current ? modelMatrixAt(o.transform, state.scrub) : objectModel(o)) };
   }
-  if (id === "view" || id === "projection") {
-    const v = id === "view" ? viewMatrixAt(scene.camera, state.scrub) : viewMatrix(scene.camera);
-    const name = id === "view" && state.scrub < 1 ? "World → camera space" : "Camera space";
+  if (CLIP_SPACE_STAGES.has(id)) {
+    // Through the (blended) Projection matrix, then divided by w. The depth flip at the front
+    // turns clip space's +z back into camera space's −z, so the picture never turns inside out:
+    // at the start of the Projection stage this is exactly camera space.
+    const t = id === "projection" ? state.scrub : 1;
+    const [p] = phaseProgress(PROJECTION_PHASES, t);
+    const k = 1 + (NDC_DISPLAY_SCALE - 1) * p;
+    const world = multiplyAll(scaling([k, k, k]), DEPTH_FLIP, projectionMatrixAt(scene.camera, t), viewMatrix(scene.camera));
+    const name =
+      id === "projection" && t < 1
+        ? "Camera → clip space, shown after ÷ w"
+        : `Clip space ÷ w (NDC), drawn ${NDC_DISPLAY_SCALE}× larger`;
+    return { name, world, object: (o) => multiply(world, objectModel(o)), projective: true, ndcScale: k };
+  }
+  if (id === "view") {
+    const v = viewMatrixAt(scene.camera, state.scrub);
+    const name = state.scrub < 1 ? "World → camera space" : "Camera space";
     return { name, world: v, object: (o) => multiply(v, objectModel(o)) };
   }
   return { name: "World space", world: identity(), object: objectModel };
