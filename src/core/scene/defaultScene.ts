@@ -18,7 +18,8 @@ export const defaultScene: Scene = {
         [0.2, 0.6, 0.86], // +Z blue
         [0.56, 0.27, 0.68], // -Z purple
       ]),
-      transform: { position: [-1.6, 0.5, 0], rotationDeg: [0, 30, 0], scale: [1, 1, 1] },
+      // Close to the camera and across the left edge of the view, so clipping visibly cuts it.
+      transform: { position: [-2.2, 0.5, 2.2], rotationDeg: [0, 30, 0], scale: [1, 1, 1] },
       shading: "flat",
     },
     {

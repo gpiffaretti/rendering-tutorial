@@ -7,15 +7,15 @@ import {
   viewMatrix,
   type Color,
   type Mat4,
+  type SceneObject,
+  STAGES,
   type Scene,
+  type Trace,
   type Vec3,
 } from "../core";
 import type { JourneyState } from "../journey";
-import { drawCallObject, inDrawCall } from "./drawCalls";
+import { currentDrawCall, drawCallObject, inDrawCall, slice } from "./drawCalls";
 import { displaySpace, followedDisplayPosition } from "./transforms";
-
-/** How visible the objects that the current draw call is not drawing are in the world view. */
-export const OTHER_OBJECT_OPACITY = 0.18;
 
 export interface WorldObjectVM {
   readonly id: string;
@@ -28,8 +28,14 @@ export interface WorldObjectVM {
   /** Model space → where it is drawn (world space, or camera space in stages 2 and 3), column-major. */
   readonly modelMatrix: Mat4;
   readonly selected: boolean;
-  /** 1 for the object being drawn (or every object outside the draw loop); lower for the rest, 0 to hide. */
+  /** 1 for the object being drawn (or every object outside the draw loop), 0 for the rest. */
   readonly opacity: number;
+  /**
+   * How the mesh is drawn: solid; only its vertices as dots (the vertex shader stages, before
+   * any triangle exists); as triangle edges (assembly, clipping); or not at all, because the
+   * draw-call overlay shows what is left of it after clipping.
+   */
+  readonly style: "solid" | "points" | "wire" | "none";
   /** Draw a checkerboard instead of the vertex colour (the ground plane). */
   readonly checker: boolean;
 }
@@ -54,12 +60,66 @@ export interface WorldViewVM {
   readonly showFrustum: boolean;
   /** Edges of the −1..1 clip box (as drawn), during and after the Projection stage; empty otherwise. */
   readonly clipBoxEdges: readonly (readonly [Vec3, Vec3])[];
+  /** Extra shapes for the current draw call, already in display space (null when there are none). */
+  readonly overlay: DrawCallOverlayVM | null;
   /** Which space the world view is showing, such as "Camera space". */
   readonly spaceName: string;
 }
 
+export interface OverlayTriangle {
+  readonly points: readonly [Vec3, Vec3, Vec3];
+  readonly colors: readonly [Color, Color, Color];
+}
+
+export interface DrawCallOverlayVM {
+  /** Filled triangles: the assembled (front-facing) ones, or what is left after clipping. */
+  readonly triangles: readonly OverlayTriangle[];
+  /** 1 for solid triangles; lower to see the edges behind them. */
+  readonly opacity: number;
+  /** Vertices to mark, such as the new ones clipping makes on the edge of the view. */
+  readonly dots: readonly Vec3[];
+}
+
+/** Stages of a draw call where only vertices exist yet: the vertex shader's. */
+const POINT_STAGES = new Set(["drawCall", "model", "view", "projection", "vertexShader"]);
+/** Stages after clipping: only the clipped triangles go on. */
+const CLIPPED_STAGES = new Set(["divide", "viewport", "rasterize", "fragment"]);
+
+/** What the current draw call's own triangles look like at assembly and after clipping. */
+const drawCallOverlay = (trace: Trace, state: JourneyState, k: number, toDisplay: (p: Vec3) => Vec3): DrawCallOverlayVM | null => {
+  const id = STAGES[state.stageIndex].id;
+  const dc = currentDrawCall(trace, state);
+  const ndc = (v: { readonly clip: readonly number[] }): Vec3 => [(k * v.clip[0]) / v.clip[3], (k * v.clip[1]) / v.clip[3], (-k * v.clip[2]) / v.clip[3]];
+  if (id === "assembly") {
+    // Front-facing triangles filled; culled ones are left as bare edges. Triangles reaching
+    // behind the camera (w ≤ 0) cannot be drawn after ÷ w until clipping cuts them.
+    const vs = trace.vertices[dc.objectId];
+    const triangles = slice(trace.triangles, dc.triangles)
+      .filter((t) => !t.culled && t.vertices.every((i) => vs[i].clip[3] > 1e-6))
+      .map((t): OverlayTriangle => ({
+        points: t.vertices.map((i) => toDisplay(vs[i].model)) as unknown as OverlayTriangle["points"],
+        colors: t.vertices.map((i) => vs[i].varyings.color) as unknown as OverlayTriangle["colors"],
+      }));
+    return { triangles, opacity: 0.55, dots: [] };
+  }
+  if (id === "clipping" || CLIPPED_STAGES.has(id)) {
+    const triangles = slice(trace.screenTriangles, dc.screenTriangles).map(
+      (t): OverlayTriangle => ({
+        points: t.vertices.map(ndc) as unknown as OverlayTriangle["points"],
+        colors: t.vertices.map((v) => v.varyings.color) as unknown as OverlayTriangle["colors"],
+      }),
+    );
+    const dots =
+      id === "clipping"
+        ? slice(trace.clipped, dc.clipped).flatMap((c) => c.polygon.filter((v) => v.origin.kind === "intersection").map(ndc))
+        : [];
+    return { triangles, opacity: id === "clipping" ? 0.8 : 1, dots };
+  }
+  return null;
+};
+
 /** What the world view should draw for the current scene and journey state. */
-export const worldViewModel = (scene: Scene, state: JourneyState): WorldViewVM => {
+export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace): WorldViewVM => {
   const space = displaySpace(scene, state);
   const drawing = inDrawCall(state) ? drawCallObject(scene, state).id : null;
   const w = (p: Vec3) => transformPoint(space.world, p);
@@ -81,6 +141,16 @@ export const worldViewModel = (scene: Scene, state: JourneyState): WorldViewVM =
   const box: Vec3[] = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x * k, y * k, z * k] as Vec3)));
   const boxEdges: [Vec3, Vec3][] = [];
   for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) if (!(i & bit)) boxEdges.push([box[i], box[i | bit]]);
+  const stageId = STAGES[state.stageIndex].id;
+  const style = (o: SceneObject): WorldObjectVM["style"] => {
+    if (o.id !== drawing) return "solid";
+    if (POINT_STAGES.has(stageId)) return "points";
+    if (stageId === "assembly" || stageId === "clipping") return "wire";
+    if (CLIPPED_STAGES.has(stageId)) return trace ? "none" : "solid";
+    return "solid";
+  };
+  const current = drawing === null ? null : scene.objects.find((o) => o.id === drawing)!;
+  const overlay = trace && current ? drawCallOverlay(trace, state, k, (p) => transformPoint(space.object(current), p)) : null;
   return {
     objects: scene.objects.map((o) => ({
       id: o.id,
@@ -91,10 +161,12 @@ export const worldViewModel = (scene: Scene, state: JourneyState): WorldViewVM =
       indices: o.mesh.indices,
       modelMatrix: space.object(o),
       selected: o.id === state.selectedObjectId,
-      // In model space only the draw call's own mesh exists; elsewhere the others fade back.
-      opacity: drawing === null || drawing === o.id ? 1 : space.modelSpace ? 0 : OTHER_OBJECT_OPACITY,
+      // A draw call only ever sees its own mesh, so the other objects are hidden.
+      opacity: drawing === null || drawing === o.id ? 1 : 0,
       checker: o.shading === "checker",
+      style: style(o),
     })),
+    overlay,
     camera: { worldMatrix: multiply(space.world, cameraWorldMatrix(scene.camera)), position: f.apex },
     frustumEdges: edges,
     nearPlane: f.near,

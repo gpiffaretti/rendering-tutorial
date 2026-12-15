@@ -18,7 +18,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     body: [
       "The CPU points the GPU at the object's vertex buffer and index buffer, which sit in GPU memory in model space and never change. It also sets the uniforms: the object's Model matrix, and the camera's View and Projection matrices, which are the same for every draw call.",
       "Then it says \"draw these triangles\". From here until the depth test, everything happens to this one object.",
-      "The world view shows the mesh the way the GPU receives it: in model space, around its own origin, with no other objects and no camera. In the next stage the Model matrix moves it into the world.",
+      "The world view shows the mesh the way the GPU receives it: in model space, around its own origin, with no other objects and no camera. Until primitive assembly it is only a list of vertices, so the world view shows them as dots. During a draw call the other objects are hidden: the GPU only ever sees this one mesh.",
       "Use the draw calls in the top bar to jump between them, or skip ahead to the next one.",
     ],
   },
@@ -41,7 +41,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "The Projection matrix turns the camera's view pyramid into clip space.",
     body: [
       "Points get a fourth number, w, which holds how far in front of the camera they are. A point is inside the view when x, y and z all lie between −w and w.",
-      "The world view shows the result after dividing by w (stage 8 does that for real): the frustum squashes into the −1..1 box, and the scene squashes with it. Far things shrink, and depth bunches up towards the far side of the box. The box is drawn 3× larger so it is easy to see.",
+      "The world view shows the result after dividing by w (stage 8 does that for real): the frustum squashes into the −1..1 box, and the vertices squash with it. Far things shrink, and depth bunches up towards the far side of the box. The box is drawn 3× larger so it is easy to see.",
       "In the x-against-w picture, watch the orange vertex: its w grows from 1 to its distance from the camera.",
     ],
   },
@@ -56,12 +56,14 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "Vertices are joined into triangles, and back-facing ones are dropped.",
     body: [
       "The index buffer says which three vertices make each triangle. A triangle whose front side points away from the camera can never be seen, so it is culled.",
+      "In the world view the dots are now joined into triangles: filled ones are kept, bare edges are the culled back faces.",
     ],
   },
   clipping: {
     summary: "Triangles outside the view are thrown away; ones crossing its edge are cut.",
     body: [
       "Clipping happens before dividing by w, because points behind the camera would flip over. Cutting a triangle creates new vertices exactly on the edge of the view.",
+      "In the world view, the filled triangles are what is left inside the box, the yellow dots are the new vertices, and the bare edges sticking out of the box are the parts that were cut away.",
     ],
   },
   divide: {

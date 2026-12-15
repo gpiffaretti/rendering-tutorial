@@ -72,11 +72,27 @@ describe("world view during the transformations", () => {
     p.forEach((c, i) => expect(c).toBeCloseTo(expected[i], 9));
   });
 
-  it("starts the draw call's object at the origin when the Model transition starts, and leaves the others in place", () => {
+  it("starts the draw call's object at the origin when the Model transition starts, shown as vertices only", () => {
     const vm = worldViewModel(defaultScene, setup("model", 0).getState());
     expect(vm.followed).toEqual([0, 1, 0]);
-    const cube = defaultScene.objects[0];
-    expect(vm.objects.find((o) => o.id === "cube")!.modelMatrix).toEqual(modelMatrix(cube.transform.position, cube.transform.rotationDeg, cube.transform.scale));
+    expect(vm.objects.find((o) => o.id === "pyramid")!.style).toBe("points");
+  });
+
+  it("builds triangles at assembly and keeps only the clipped ones afterwards", () => {
+    const j = setup("assembly");
+    j.goToDrawCall(0); // the cube, which crosses the left edge of the view
+    const dc = trace.drawCalls[0];
+    const asm = worldViewModel(defaultScene, j.getState(), trace);
+    expect(asm.objects[0].style).toBe("wire");
+    expect(asm.overlay!.triangles).toHaveLength(trace.triangles.slice(dc.triangles.start, dc.triangles.end).filter((t) => !t.culled).length);
+    j.goToStage(stageIndexOf("clipping"));
+    const clip = worldViewModel(defaultScene, j.getState(), trace);
+    expect(clip.overlay!.triangles).toHaveLength(dc.screenTriangles.end - dc.screenTriangles.start);
+    expect(clip.overlay!.dots.length).toBeGreaterThan(0);
+    // Every clipped triangle lies inside the (scaled) box.
+    for (const t of clip.overlay!.triangles) for (const p of t.points) p.forEach((c) => expect(Math.abs(c)).toBeLessThanOrEqual(NDC_DISPLAY_SCALE + 1e-6));
+    j.goToStage(stageIndexOf("rasterize"));
+    expect(worldViewModel(defaultScene, j.getState(), trace).objects[0].style).toBe("none");
   });
 
   it("shows only the draw call's mesh, in model space, at the Draw call stage", () => {
@@ -107,9 +123,9 @@ describe("world view during the transformations", () => {
     end.followed!.forEach((c, i) => expect(c).toBeCloseTo((ndc[i] / ndc[3]) * k * (i === 2 ? -1 : 1), 6));
   });
 
-  it("fades the objects that are not in the current draw call", () => {
+  it("hides the objects that are not in the current draw call", () => {
     const loop = worldViewModel(defaultScene, setup("assembly").getState());
-    expect(loop.objects.map((o) => o.opacity === 1)).toEqual(defaultScene.objects.map((o) => o.id === "pyramid"));
+    expect(loop.objects.map((o) => o.opacity)).toEqual(defaultScene.objects.map((o) => (o.id === "pyramid" ? 1 : 0)));
     expect(loop.showFrustum).toBe(true);
     const whole = worldViewModel(defaultScene, createJourney(defaultScene).getState()); // stage 0, the whole scene
     expect(whole.objects.every((o) => o.opacity === 1)).toBe(true);

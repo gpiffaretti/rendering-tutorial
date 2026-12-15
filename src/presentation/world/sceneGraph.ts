@@ -13,6 +13,18 @@ export class SceneGraph {
   readonly scene = new THREE.Scene();
   private readonly meshes = new Map<string, THREE.Mesh>();
   private readonly outlines = new Map<string, THREE.LineSegments>();
+  /** Each mesh's vertices as dots, and its triangle edges, for the vertex shader and assembly stages. */
+  private readonly dots = new Map<string, THREE.Points>();
+  private readonly wires = new Map<string, THREE.LineSegments>();
+  /** The current draw call's triangles after assembly or clipping, already in display space. */
+  private readonly overlayMesh = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true }),
+  );
+  private readonly overlayDots = new THREE.Points(
+    new THREE.BufferGeometry(),
+    new THREE.PointsMaterial({ color: 0xf5b942, size: 9, sizeAttenuation: false, depthTest: false }),
+  );
   private readonly gizmo = new THREE.Group();
   private readonly frustumLines: THREE.LineSegments;
   private readonly nearPlane: THREE.Mesh;
@@ -47,11 +59,28 @@ export class SceneGraph {
       );
       outline.matrixAutoUpdate = false;
       outline.frustumCulled = false;
+
+      const dots = new THREE.Points(mesh.geometry, new THREE.PointsMaterial({ vertexColors: true, size: 7, sizeAttenuation: false }));
+      const wire = new THREE.LineSegments(new THREE.WireframeGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xd8dbe6, transparent: true, opacity: 0.7 }));
+      for (const helper of [dots, wire]) {
+        helper.matrixAutoUpdate = false;
+        helper.frustumCulled = false;
+        helper.visible = false;
+        this.scene.add(helper);
+      }
+      this.dots.set(o.id, dots);
+      this.wires.set(o.id, wire);
       outline.layers.set(HELPER_LAYER);
       this.scene.add(outline);
       this.outlines.set(o.id, outline);
     }
 
+    for (const o of [this.overlayMesh, this.overlayDots]) {
+      o.frustumCulled = false;
+      o.renderOrder = 5;
+      this.scene.add(o);
+    }
+    this.overlayDots.renderOrder = 11;
     this.buildGizmo();
     // World axes at the origin, so it is visible where the camera ends up in stage 2.
     const worldAxes = new THREE.AxesHelper(1.5);
@@ -81,7 +110,8 @@ export class SceneGraph {
 
   /** Clickable meshes, for picking. */
   get pickables(): THREE.Object3D[] {
-    return [...this.meshes.values()];
+    // Hidden meshes (other draw calls) and meshes shown only as dots or edges are not clickable.
+    return [...this.meshes.values()].filter((m) => m.visible);
   }
 
   update(vm: WorldViewVM): void {
@@ -103,7 +133,25 @@ export class SceneGraph {
         material.needsUpdate = true;
       }
       material.opacity = o.opacity;
-      mesh.visible = o.opacity > 0;
+      mesh.visible = o.opacity > 0 && o.style === "solid";
+      for (const [helper, style] of [[this.dots.get(o.id)!, "points"], [this.wires.get(o.id)!, "wire"]] as const) {
+        helper.matrix.copy(m);
+        helper.matrixWorldNeedsUpdate = true;
+        helper.visible = o.opacity > 0 && o.style === style;
+      }
+    }
+
+    const ov = vm.overlay;
+    this.overlayMesh.visible = !!ov && ov.triangles.length > 0;
+    this.overlayDots.visible = !!ov && ov.dots.length > 0;
+    if (ov) {
+      const g = this.overlayMesh.geometry;
+      g.setAttribute("position", new THREE.Float32BufferAttribute(ov.triangles.flatMap((t) => t.points.flat()), 3));
+      g.setAttribute("color", new THREE.Float32BufferAttribute(ov.triangles.flatMap((t) => t.colors.flat()), 3));
+      const mat = this.overlayMesh.material;
+      mat.opacity = ov.opacity;
+      mat.depthWrite = ov.opacity >= 1;
+      this.overlayDots.geometry.setAttribute("position", new THREE.Float32BufferAttribute(ov.dots.flat(), 3));
     }
     this.gizmo.visible = vm.showCamera;
     this.frustumLines.visible = vm.showFrustum;

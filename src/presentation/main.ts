@@ -66,7 +66,7 @@ const render = () => {
   const scene = journey.currentScene();
   const t = currentTrace();
 
-  const world = worldViewModel(scene, state);
+  const world = worldViewModel(scene, state, t);
   graph.update(world);
   worldView.requestRender();
   $("world-space").textContent = world.spaceName;
