@@ -120,7 +120,7 @@ describe("journey: transformations", () => {
     const cube = j.currentScene().objects.find((o) => o.id === "cube")!;
     expect(cube.transform.rotationDeg[1]).toBe(180);
     expect(cube.transform.position).toEqual([1, 2, 3]);
-    expect(cube.transform.scale).toEqual([1, 1, 1]);
+    expect(cube.transform.scale).toEqual(defaultScene.objects[0].transform.scale);
     j.resetObject("cube");
     expect(j.currentScene().objects.find((o) => o.id === "cube")!.transform).toEqual(defaultScene.objects[0].transform);
   });

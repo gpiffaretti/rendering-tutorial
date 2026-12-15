@@ -96,7 +96,9 @@ describe("primitive assembly and culling (5)", () => {
 
   it("culls about half of each closed object", () => {
     const culled = (id: string) => trace.triangles.filter((t) => t.objectId === id && t.culled).length;
-    expect(culled("cube")).toBe(6);
+    // A camera sees at most 3 of a cube's 6 faces (2 triangles each), so 6 to 10 of its 12 face away.
+    expect(culled("cube")).toBeGreaterThanOrEqual(6);
+    expect(culled("cube")).toBeLessThanOrEqual(10);
     expect(culled("ground")).toBe(0);
   });
 });
@@ -338,5 +340,27 @@ describe("draw calls", () => {
         if (w !== d.before.writer[i]) expect(passed.has(w)).toBe(true);
       });
     }
+  });
+});
+
+describe("the default scene's teaching moments", () => {
+  const t = runPipeline(defaultScene);
+  const dc = (id: string) => t.drawCalls.find((d) => d.objectId === id)!;
+
+  it("clipping cuts the cube at the edge of the view", () => {
+    const cube = dc("cube");
+    expect(t.clipped.slice(cube.clipped.start, cube.clipped.end).some((c) => c.status === "clipped")).toBe(true);
+  });
+
+  it("the cube, drawn first, hides part of the sphere, drawn later", () => {
+    const sphere = dc("sphere");
+    const hidden = t.depthTests.slice(sphere.fragments.start, sphere.fragments.end).filter((d) => {
+      const f = t.fragments[d.fragmentId];
+      const w = sphere.before.writer[f.y * t.framebuffer.width + f.x];
+      return !d.passed && w >= 0 && t.fragments[w].objectId === "cube";
+    }).length;
+    const visible = t.framebuffer.writer.filter((w) => w >= 0 && t.fragments[w].objectId === "sphere").length;
+    expect(hidden).toBeGreaterThan(10);
+    expect(visible).toBeGreaterThan(hidden);
   });
 });
