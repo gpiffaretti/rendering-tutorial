@@ -9,15 +9,26 @@ export interface ScreenFit {
   readonly halfY: number;
 }
 
-/** A narrow field of view when framing the grid, so it looks nearly flat, like the real frame. */
-const FIT_FOV = 20;
+/**
+ * Framing the grid ends in an orthographic view, like the real frame. To get there smoothly,
+ * the field of view shrinks towards this while the camera backs away to keep the grid the
+ * same size on screen (a dolly zoom); at the end the orthographic camera takes over, which
+ * looks the same.
+ */
+const FIT_MIN_FOV = 0.5;
 const DEFAULT_FOV = 45;
+const DEFAULT_NEAR = 0.1;
+const DEFAULT_FAR = 200;
+const MARGIN = 1.04;
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** The orbitable "god's eye" view: the scene from outside, with the camera and its frustum. */
 export class WorldView {
   private readonly renderer = new THREE.WebGLRenderer({ antialias: true });
-  private readonly camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.1, 200);
+  private readonly camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, DEFAULT_NEAR, DEFAULT_FAR);
+  /** Used once the grid is fully framed: no perspective, like the 2D frame itself. */
+  private readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
+  private active: THREE.Camera = this.camera;
   private readonly controls: OrbitControls;
   private readonly raycaster = new THREE.Raycaster();
   private frameRequested = false;
@@ -37,6 +48,9 @@ export class WorldView {
 
     this.camera.position.set(13, 9, 14);
     this.camera.layers.enable(HELPER_LAYER);
+    this.ortho.layers.enable(HELPER_LAYER);
+    this.ortho.position.set(0, 0, 50);
+    this.ortho.lookAt(0, 0, 0);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0, -2);
     this.controls.enableDamping = true;
@@ -54,8 +68,8 @@ export class WorldView {
     requestAnimationFrame(() => {
       this.frameRequested = false;
       // Damping keeps moving for a few frames after the pointer stops.
-      if (this.controls.update()) this.requestRender();
-      this.renderer.render(this.graph.scene, this.camera);
+      if (this.controls.enabled && this.controls.update()) this.requestRender();
+      this.renderer.render(this.graph.scene, this.active);
     });
   }
 
@@ -78,32 +92,54 @@ export class WorldView {
         cam.position.copy(this.saved.position);
         this.controls.target.copy(this.saved.target);
         cam.fov = this.saved.fov;
+        cam.near = DEFAULT_NEAR;
+        cam.far = DEFAULT_FAR;
         cam.updateProjectionMatrix();
         this.saved = null;
+        this.active = cam;
         this.controls.enabled = true;
         this.controls.update();
         this.requestRender();
       }
       return;
     }
-    // Only move the camera when the grid, its progress or the panel changed, so the learner
-    // can still orbit once the transform has finished.
+    // Only move the camera when the grid, its progress or the panel changed.
     const key = `${fit.amount}:${fit.halfX}:${fit.halfY}:${cam.aspect}`;
     if (key === this.fitKey) return;
     this.fitKey = key;
     this.saved ??= { position: cam.position.clone(), target: this.controls.target.clone(), fov: cam.fov };
 
-    const tan = Math.tan((FIT_FOV * Math.PI) / 360);
-    const distance = Math.max(fit.halfY / tan, fit.halfX / (cam.aspect * tan)) * 1.04;
+    // Half the height the view must show for the grid to fill the panel.
+    const halfH = Math.max(fit.halfY, fit.halfX / cam.aspect) * MARGIN;
     const t = smooth(Math.min(1, Math.max(0, fit.amount)));
-    cam.position.lerpVectors(this.saved.position, new THREE.Vector3(0, 0, distance), t);
+    // The field of view shrinks evenly on a log scale; the distance follows, so the grid keeps filling the view.
+    const fov = Math.exp(Math.log(this.saved.fov) + (Math.log(FIT_MIN_FOV) - Math.log(this.saved.fov)) * t);
+    const tanHalf = (deg: number) => Math.tan((deg * Math.PI) / 360);
+    // Blend what the view shows (its half-height at the target), then back off as far as this
+    // field of view needs to show exactly that. The viewing direction turns towards −z.
+    const fromDir = this.saved.position.clone().sub(this.saved.target);
+    const fromHalfH = fromDir.length() * tanHalf(this.saved.fov);
+    const shownHalfH = fromHalfH + (halfH - fromHalfH) * t;
+    const reach = shownHalfH / tanHalf(fov);
+    const dir = fromDir.normalize().lerp(new THREE.Vector3(0, 0, 1), t).normalize();
     this.controls.target.lerpVectors(this.saved.target, new THREE.Vector3(0, 0, 0), t);
-    cam.fov = this.saved.fov + (FIT_FOV - this.saved.fov) * t;
+    cam.position.copy(this.controls.target).addScaledVector(dir, reach);
+    cam.fov = fov;
+    cam.near = Math.max(DEFAULT_NEAR, reach - 40);
+    cam.far = Math.max(DEFAULT_FAR, reach + 40);
     cam.up.set(0, 1, 0);
     cam.lookAt(this.controls.target);
     cam.updateProjectionMatrix();
-    this.controls.enabled = fit.amount >= 1;
-    this.controls.update();
+
+    const done = fit.amount >= 1;
+    if (done) {
+      const o = this.ortho;
+      [o.top, o.bottom, o.left, o.right] = [halfH, -halfH, -halfH * cam.aspect, halfH * cam.aspect];
+      o.updateProjectionMatrix();
+    }
+    this.active = done ? this.ortho : cam;
+    // No orbiting while the grid is framed: the frame is flat and seen straight on.
+    this.controls.enabled = false;
     this.requestRender();
   }
 
@@ -126,7 +162,7 @@ export class WorldView {
       if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
       const rect = el.getBoundingClientRect();
       const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-      this.raycaster.setFromCamera(ndc, this.camera);
+      this.raycaster.setFromCamera(ndc, this.active);
       const hit = this.raycaster.intersectObjects(this.graph.pickables, false)[0];
       if (!hit?.face) return this.onPick(null);
       const mesh = hit.object as THREE.Mesh;

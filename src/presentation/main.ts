@@ -71,6 +71,10 @@ const render = () => {
   worldView.setScreenFit(world.screen && { amount: world.screen.amount, halfX: world.screen.halfX, halfY: world.screen.halfY });
   worldView.requestRender();
   $("world-space").textContent = world.spaceName;
+  $("world-hint").textContent =
+    world.screen && world.screen.amount >= 1
+      ? "orthographic, seen straight on: rotation is locked for the pixel steps"
+      : "drag to orbit · scroll to zoom · click a corner to follow it";
   preview.setMatrices(cameraWorldMatrix(scene.camera), viewMatrix(scene.camera), projectionMatrix(scene.camera));
 
   const timeline = timelineViewModel(state, scene);
