@@ -22,17 +22,17 @@ The code is split into four layers, and dependencies only point downward. ESLint
 
 | Layer | Folder | Contains | May import |
 | --- | --- | --- | --- |
-| Core | `src/core`, `src/content` | Scene data, vector and matrix maths, stage list, stage text (later: the CPU teaching pipeline and `trace`) | Nothing app-specific: no three.js, no DOM, no UI framework |
+| Core | `src/core`, `src/content` | Scene data, vector and matrix maths, the CPU teaching pipeline (`src/core/pipeline`) and its `trace`, stage list, stage text | Nothing app-specific: no three.js, no DOM, no UI framework |
 | Journey | `src/journey` | Tutorial state and actions: current stage, scrub, mode, selection, camera settings | Core |
 | View models | `src/viewmodels` | Pure functions turning scene + journey state into "what to show" | Core, Journey |
 | Presentation | `src/presentation` | three.js views, panels, layout. Reads view models, calls journey actions | Everything |
 
-Matrices are column-major (same as WebGL and three.js), and `src/core/math/mat4.test.ts` checks the Model, View and Projection matrices against three.js's own.
+The pipeline's conventions: matrices are column-major (same as WebGL and three.js), and `src/core/math/mat4.test.ts` checks the Model, View and Projection matrices against three.js's own. Screen pixels count from the top-left corner (row 0 at the top), pixel centres sit at `+0.5`, depth runs 0 (near) to 1 (far), the rasterizer uses the top-left fill rule, and back faces are culled in eye space before clipping. `src/core/pipeline/pipeline.test.ts` checks every stage against three.js, including a raycast through each pixel centre that must hit the same object our depth test kept.
 
 ## Milestones
 
 1. **Skeleton** (done): project setup, scene definition, world view with orbit controls, camera gizmo and frustum, camera preview, stage timeline shell.
-2. Teaching pipeline, maths only.
+2. **Teaching pipeline, maths only** (done): every stage from vertex shader to final frame computed on the CPU in `src/core/pipeline`, `runPipeline` keeps every intermediate result, tests cross-check it against three.js. A "Debug: CPU pipeline trace" drawer under the stage view shows the CPU frame and per-stage counts.
 3. Vertical slice: a basic picture for every stage.
 4. Transformations chapter polished.
 5. Pixels chapter polished.

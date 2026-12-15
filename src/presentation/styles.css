@@ -58,3 +58,14 @@ button:disabled { opacity: 0.4; cursor: default; }
 .camera-controls label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 10px; }
 .camera-controls label span { float: right; color: var(--text); font-family: ui-monospace, Menlo, monospace; }
 .camera-controls input[type="range"] { width: 100%; }
+
+.debug-dump { border-top: 1px solid var(--border); font-size: 12px; }
+.debug-dump summary { padding: 6px 12px; cursor: pointer; color: var(--muted); }
+#debug-dump { padding: 0 12px 10px; max-height: 38vh; overflow: auto; }
+.debug-dump h4 { margin: 8px 0 4px; font-size: 12px; }
+.debug-dump table { border-collapse: collapse; font-family: ui-monospace, "Cascadia Code", Menlo, monospace; }
+.debug-dump th { text-align: left; color: var(--muted); font-weight: 400; padding: 1px 10px 1px 0; white-space: nowrap; }
+.debug-dump td { padding: 1px 0; }
+.debug-dump .empty { color: var(--muted); margin: 4px 0; }
+.debug-row { display: flex; gap: 12px; align-items: center; margin: 4px 0 8px; }
+.debug-frame { width: 192px; height: 144px; image-rendering: pixelated; border: 1px solid var(--border); }

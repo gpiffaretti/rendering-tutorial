@@ -57,4 +57,5 @@ export const defaultScene: Scene = {
   },
   light: { direction: [-0.4, -1, -0.6], color: [1, 1, 1], ambient: 0.2 },
   frame: { width: 64, height: 48 },
+  background: [0.047, 0.051, 0.067], // #0c0d11, the same as the GPU preview
 };

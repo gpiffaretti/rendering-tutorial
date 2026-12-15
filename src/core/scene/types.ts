@@ -58,4 +58,6 @@ export interface Scene {
   readonly light: DirectionalLight;
   /** Output frame size in pixels; kept small so each pixel is visible. */
   readonly frame: { readonly width: number; readonly height: number };
+  /** Colour the framebuffer is cleared to before drawing. */
+  readonly background: Color;
 }
