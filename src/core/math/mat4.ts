@@ -131,3 +131,22 @@ export const invert = (m: Mat4): Mat4 => {
   if (Math.abs(det) < 1e-12) throw new Error("Matrix is not invertible");
   return inv.map((v) => v / det);
 };
+
+export const transpose = (m: Mat4): Mat4 => {
+  const out = new Array<number>(16);
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) out[c * 4 + r] = at(m, c, r);
+  return out;
+};
+
+/**
+ * The Normal matrix: the inverse-transpose of the Model matrix. Normals must use it instead of
+ * the Model matrix itself, or non-uniform scaling would tilt them off their surface.
+ * Apply it to directions only (w = 0), then normalize.
+ */
+export const normalMatrix = (model: Mat4): Mat4 => transpose(invert(model));
+
+/** Transform a direction (w = 0): translation has no effect. */
+export const transformDirection = (m: Mat4, d: Vec3): Vec3 => {
+  const r = transform(m, [d[0], d[1], d[2], 0]);
+  return [r[0], r[1], r[2]];
+};
