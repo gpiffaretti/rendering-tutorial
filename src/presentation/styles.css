@@ -143,11 +143,11 @@ button.small { font-size: 11px; padding: 3px 8px; }
 /* Draw calls: the frame-level steps above the pipeline stages */
 .stage-dot.loop { border-bottom: 2px solid rgba(79, 140, 255, 0.55); }
 .stage-dot.current.loop { border-bottom-color: #1a1a1a; }
-.drawcall-chip { font-size: 13px; padding: 5px 12px; border-radius: 999px; color: var(--muted); white-space: nowrap; }
+.drawcall-chip { overflow: hidden; text-overflow: clip; font-size: 13px; padding: 5px 12px; border-radius: 999px; color: var(--muted); white-space: nowrap; }
 .drawcall-chip.done { border-color: var(--done); color: var(--text); }
 .drawcall-chip.current { background: var(--accent); border-color: var(--accent); color: #1a1a1a; font-weight: 600; }
 .drawcall-link { width: 12px; height: 2px; background: var(--border); flex-shrink: 0; }
-.drawcall-open { display: flex; align-items: center; gap: 10px; padding: 3px 4px 3px 12px; border: 2px solid var(--accent); border-radius: 999px; background: rgba(245, 185, 66, 0.08); }
+.drawcall-open { overflow: hidden; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 3px 4px 3px 12px; border: 2px solid var(--accent); border-radius: 999px; background: rgba(245, 185, 66, 0.08); }
 .drawcall-open-name { font-size: 13px; font-weight: 600; color: var(--accent); white-space: nowrap; }
 /* The frame so far, in a corner of the world view */
 .frame-pip { position: absolute; right: 10px; bottom: 10px; margin: 0; padding: 6px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; z-index: 2; pointer-events: none; }
@@ -156,3 +156,11 @@ button.small { font-size: 11px; padding: 3px 8px; }
 .drawcall-frame-label { font-size: 11px; color: var(--muted); max-width: 128px; }
 /* Narrower windows: the rail needs the room more than the title does. */
 @media (max-width: 1450px) { .brand { display: none; } }
+
+/* The stage buttons' hover popup */
+.stage-tip { position: fixed; z-index: 50; width: 280px; padding: 10px 12px; background: #232736; color: var(--text); border: 1px solid #3a4052; border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); pointer-events: none; }
+.stage-tip[hidden] { display: none; }
+.stage-tip::before { content: ""; position: absolute; top: -6px; left: calc(var(--arrow-x, 50%) - 6px); width: 10px; height: 10px; background: #232736; border-left: 1px solid #3a4052; border-top: 1px solid #3a4052; transform: rotate(45deg); }
+.stage-tip-heading { font-size: 14px; font-weight: 600; }
+.stage-tip-meta { font-size: 12px; color: var(--accent); margin-top: 2px; }
+.stage-tip-summary { font-size: 13px; line-height: 1.45; color: #c3c8d6; margin: 6px 0 0; }

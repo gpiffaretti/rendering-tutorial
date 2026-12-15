@@ -1,13 +1,20 @@
 import type { Journey } from "../../journey";
 import type { TimelineVM } from "../../viewmodels";
 import { h } from "./dom";
+import { createStageTip } from "./stageTip";
+
+let tip: ReturnType<typeof createStageTip> | null = null;
 
 export const renderTimeline = (root: HTMLElement, vm: TimelineVM, journey: Journey): void => {
+  tip ??= createStageTip();
+  // The buttons are about to be replaced, so a popup open on one of them would never close.
+  tip.hide();
+  const attachTip = tip.attach;
   root.replaceChildren(
     ...vm.chapters.map((chapter) =>
       h(
         "div",
-        { class: "chapter", title: chapter.title },
+        { class: "chapter" },
         h(
           "div",
           { class: "chapter-stages" },
@@ -17,12 +24,13 @@ export const renderTimeline = (root: HTMLElement, vm: TimelineVM, journey: Journ
               {
                 type: "button",
                 class: ["stage-dot", s.current ? "current" : "", s.done ? "done" : "", s.inDrawCall ? "loop" : ""].join(" ").trim(),
-                title: `${s.index} · ${s.title}${s.inDrawCall ? " (runs once per draw call)" : ""}`,
+                "aria-label": `Stage ${s.index}: ${s.title}`,
                 "aria-current": s.current ? "step" : undefined,
               },
               String(s.index),
             );
             b.addEventListener("click", () => journey.goToStage(s.index));
+            attachTip(b, { heading: `${s.index} · ${s.title}`, chapter: chapter.title, space: s.space, summary: s.summary });
             return b;
           }),
         ),

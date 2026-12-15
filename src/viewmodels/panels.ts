@@ -8,7 +8,17 @@ export interface TimelineVM {
   readonly chapters: readonly {
     readonly title: string;
     /** Stages that run once per draw call are marked, so the timeline can show the loop. */
-    readonly stages: readonly { index: number; title: string; current: boolean; done: boolean; inDrawCall: boolean }[];
+    readonly stages: readonly {
+      index: number;
+      title: string;
+      /** What goes in, what comes out, such as "Camera → Clip". */
+      space: string;
+      /** One sentence on what the stage does, for the hover popup. */
+      summary: string;
+      current: boolean;
+      done: boolean;
+      inDrawCall: boolean;
+    }[];
   }[];
   readonly canBack: boolean;
   readonly canNext: boolean;
@@ -24,7 +34,7 @@ export const timelineViewModel = (state: JourneyState, scene?: Scene): TimelineV
     title,
     stages: STAGES.flatMap((s, index) =>
       s.chapter === chapter && s.inDrawCall
-        ? [{ index, title: s.title, current: index === state.stageIndex, done: index < state.stageIndex, inDrawCall: s.inDrawCall }]
+        ? [{ index, title: s.title, space: s.space, summary: stageText[s.id].summary, current: index === state.stageIndex, done: index < state.stageIndex, inDrawCall: s.inDrawCall }]
         : [],
     ),
   })).filter((c) => c.stages.length > 0),
