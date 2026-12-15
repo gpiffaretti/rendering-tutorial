@@ -4,7 +4,7 @@ import { projectionMatrix, viewMatrix } from "../scene/camera";
 import type { Color, Scene } from "../scene/types";
 import { assemble } from "./assemble";
 import { clipTriangle, insideClipVolume } from "./clip";
-import { clearFramebuffer, depthTest, fragmentShader } from "./fragment";
+import { clearFramebuffer, depthTest, fragmentShader, writeColor } from "./fragment";
 import { doubleArea, interpolateVaryings, rasterizeTriangle } from "./rasterize";
 import { perspectiveDivide, toScreen, viewportTransform } from "./screen";
 import type {
@@ -24,7 +24,7 @@ import { objectMatrices, vertexShader } from "./vertex";
 export interface TraceOptions {
   /** Skip triangles facing away from the camera (stage 5). */
   readonly cullBackFaces: boolean;
-  /** Interpolate varyings with perspective-correct weights (stage 10's "go deeper" toggle). */
+  /** Interpolate varyings with perspective-correct weights (stage 11's "go deeper" toggle). */
   readonly perspectiveCorrect: boolean;
 }
 
@@ -51,11 +51,11 @@ export interface Trace {
   readonly screenTriangles: readonly ScreenTriangle[];
   /** Stage 9: every covered pixel of every triangle, in the order they were produced. */
   readonly fragments: readonly Fragment[];
-  /** Stage 10: the fragment shader's result for each fragment (same order as `fragments`). */
-  readonly shaded: readonly ShadedFragment[];
-  /** Stage 10: the depth test for each fragment (same order as `fragments`). */
+  /** Stage 10: the early depth test for each fragment (same order as `fragments`). */
   readonly depthTests: readonly DepthTestResult[];
-  /** Stage 11. */
+  /** Stage 11: the fragment shader's result for each fragment, or null if the depth test rejected it first. */
+  readonly shaded: readonly (ShadedFragment | null)[];
+  /** Stage 12. */
   readonly framebuffer: Framebuffer;
   /** One entry per draw call (one per object, in scene order): what it produced and the frame after it. */
   readonly drawCalls: readonly DrawCall[];
@@ -98,7 +98,7 @@ export const runPipeline = (scene: Scene, options: TraceOptions = DEFAULT_TRACE_
   const clipped: ClippedTriangle[] = [];
   const screenTriangles: ScreenTriangle[] = [];
   const fragments: Fragment[] = [];
-  const shaded: ShadedFragment[] = [];
+  const shaded: (ShadedFragment | null)[] = [];
   const depthTests: DepthTestResult[] = [];
   const fb = clearFramebuffer(width, height, scene.background);
   const drawCalls: DrawCall[] = [];
@@ -140,14 +140,21 @@ export const runPipeline = (scene: Scene, options: TraceOptions = DEFAULT_TRACE_
         };
         screenTriangles.push(screenTri);
 
-        // Stage 9: rasterize. Stage 10: shade each fragment, then depth test it.
+        // Stage 9: rasterize. Stage 10: early depth test. Stage 11: shade only the fragments
+        // that passed, and write their colour.
         for (const frag of rasterizeTriangle(screenTri, width, height, fragments.length)) {
           fragments.push(frag);
+          const test = depthTest(fb, frag);
+          depthTests.push(test);
+          if (!test.passed) {
+            shaded.push(null);
+            continue;
+          }
           const weights = options.perspectiveCorrect ? frag.baryPerspective : frag.bary;
           const inputs = interpolateVaryings([sv[0].varyings, sv[1].varyings, sv[2].varyings], weights);
           const s = fragmentShader(frag.id, object.shading, inputs, scene.light);
           shaded.push(s);
-          depthTests.push(depthTest(fb, frag, s.color));
+          writeColor(fb, frag, s.color);
         }
       }
     }
@@ -205,8 +212,8 @@ export const followVertex = (trace: Trace, objectId: string, index: number): Ver
 export interface PixelJourney {
   readonly x: number;
   readonly y: number;
-  /** Every fragment that landed here, in draw order, with its shading and depth test. */
-  readonly fragments: readonly { readonly fragment: Fragment; readonly shaded: ShadedFragment; readonly depthTest: DepthTestResult }[];
+  /** Every fragment that landed here, in draw order, with its depth test and, if it passed, its shading. */
+  readonly fragments: readonly { readonly fragment: Fragment; readonly shaded: ShadedFragment | null; readonly depthTest: DepthTestResult }[];
   /** The fragment whose colour is in the final frame, or null for background. */
   readonly winner: Fragment | null;
   readonly color: Color;

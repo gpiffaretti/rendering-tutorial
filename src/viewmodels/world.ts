@@ -100,7 +100,10 @@ export interface ScreenGridVM {
   readonly rgba: readonly number[] | null;
 }
 
-/** What the pixel grid shows: this draw call's fragments at rasterization, the framebuffer after its depth test. */
+/** Fragments the early depth test threw away, before shading. */
+export const REJECTED: Color = [0.85, 0.12, 0.12];
+
+/** What the pixel grid shows: this draw call's fragments at rasterization, the depth test before shading, and the framebuffer after the fragment shader. */
 const screenPixels = (trace: Trace, state: JourneyState): readonly number[] | null => {
   const id = STAGES[state.stageIndex].id;
   const dc = currentDrawCall(trace, state);
@@ -113,6 +116,21 @@ const screenPixels = (trace: Trace, state: JourneyState): readonly number[] | nu
     for (const f of slice(trace.fragments, dc.fragments)) cover[f.y * width + f.x] = avg;
     return toRgba(cover);
   }
+  if (id === "depthTest") {
+    // Before shading: fragments that pass keep the object's colour, rejected ones turn red.
+    const { width } = trace.scene.frame;
+    const cover: Color[] = dc.before.color.map((c) => [c[0] * 0.35, c[1] * 0.35, c[2] * 0.35]);
+    const colors = trace.scene.objects.find((o) => o.id === dc.objectId)!.mesh.colors;
+    const avg = [0, 1, 2].map((i) => (colors.reduce((sum, c) => sum + c[i], 0) / colors.length) * 0.8) as unknown as Color;
+    const passedAt = new Set<number>();
+    for (const t of slice(trace.depthTests, dc.fragments)) {
+      const f = trace.fragments[t.fragmentId];
+      const i = f.y * width + f.x;
+      if (t.passed) passedAt.add(i);
+      cover[i] = passedAt.has(i) ? avg : REJECTED;
+    }
+    return toRgba(cover);
+  }
   if (id === "fragment") return toRgba(dc.after.color);
   return null;
 };
@@ -120,7 +138,7 @@ const screenPixels = (trace: Trace, state: JourneyState): readonly number[] | nu
 /** Stages of a draw call where only vertices exist yet: the vertex shader's. */
 const POINT_STAGES = new Set(["drawCall", "model", "view", "projection", "vertexShader"]);
 /** Stages after clipping: only the clipped triangles go on. */
-const CLIPPED_STAGES = new Set(["divide", "viewport", "rasterize", "fragment"]);
+const CLIPPED_STAGES = new Set(["divide", "viewport", "rasterize", "depthTest", "fragment"]);
 
 /** What the current draw call's own triangles look like at assembly and after clipping. */
 const drawCallOverlay = (trace: Trace, state: JourneyState, k: Vec3, toDisplay: (p: Vec3) => Vec3): DrawCallOverlayVM | null => {
@@ -161,8 +179,8 @@ const drawCallOverlay = (trace: Trace, state: JourneyState, k: Vec3, toDisplay: 
       return { triangles, opacity: 0.8, dots, edges: triangleEdges(before) };
     }
     // On the pixel grid the pixels are the point: from rasterization on, the triangles are only
-    // a wireframe over them (as in the stage view), and the fragment stage shows just the pixels.
-    if (id === "fragment") return null;
+    // a wireframe over them (as in the stage view), and the depth test and fragment stages show just the pixels.
+    if (id === "depthTest" || id === "fragment") return null;
     const edges = triangleEdges(triangles.map((t) => t.points));
     return id === "rasterize" ? { triangles: [], opacity: 1, dots, edges } : { triangles, opacity: 1, dots, edges };
   }

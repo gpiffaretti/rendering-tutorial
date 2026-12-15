@@ -33,7 +33,7 @@ export const renderTimeline = (root: HTMLElement, vm: TimelineVM, journey: Journ
 };
 
 export const bindStepper = (back: HTMLButtonElement, next: HTMLButtonElement, journey: Journey): void => {
-  // Next and Back follow the draw loop: stages 1 to 11 repeat once per object.
+  // Next and Back follow the draw loop: stages 1 to 12 repeat once per object.
   back.addEventListener("click", journey.back);
   next.addEventListener("click", journey.next);
   window.addEventListener("keydown", (e) => {

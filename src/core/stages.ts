@@ -1,5 +1,5 @@
 /**
- * The 13 stages of the journey, in order. Ids are stable; text lives in content/.
+ * The 14 stages of the journey, in order. Ids are stable; text lives in content/.
  *
  * The frame is drawn the way a real renderer draws it: the CPU walks the scene and issues one
  * draw call per object. `inDrawCall` marks the stages that run once per draw call, on that
@@ -18,7 +18,8 @@ export const STAGES = [
   { id: "divide", chapter: 2, title: "Perspective divide", space: "Clip → NDC", inDrawCall: true },
   { id: "viewport", chapter: 2, title: "Viewport transform", space: "NDC → Screen", inDrawCall: true },
   { id: "rasterize", chapter: 2, title: "Rasterization", space: "Triangles → Fragments", inDrawCall: true },
-  { id: "fragment", chapter: 3, title: "Fragment shader + depth", space: "Fragments → Framebuffer", inDrawCall: true },
+  { id: "depthTest", chapter: 3, title: "Early depth test", space: "Fragments → Survivors", inDrawCall: true },
+  { id: "fragment", chapter: 3, title: "Fragment shader", space: "Survivors → Framebuffer", inDrawCall: true },
   { id: "final", chapter: 3, title: "Final frame", space: "Framebuffer", inDrawCall: false },
 ] as const;
 

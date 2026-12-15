@@ -16,7 +16,7 @@ export interface TimelineVM {
 }
 
 /**
- * The pipeline stages of one draw call (stages 1 to 11). The scene and the final frame sit a
+ * The pipeline stages of one draw call (stages 1 to 12). The scene and the final frame sit a
  * level above, beside the draw calls, so they are not listed here.
  */
 export const timelineViewModel = (state: JourneyState, scene?: Scene): TimelineVM => ({

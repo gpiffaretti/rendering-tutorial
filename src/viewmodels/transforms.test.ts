@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { at, defaultScene, modelMatrix, multiply, runPipeline, stageIndexOf, viewMatrix, type StageId } from "../core";
+import { at, defaultScene, modelMatrix, multiply, runPipeline, STAGES, stageIndexOf, viewMatrix, type StageId } from "../core";
 import { createJourney } from "../journey";
 import { stagePictureViewModel } from "./stagePicture";
 import { followedVertexViewModel, matrixInspectorViewModel, NDC_DISPLAY_SCALE, num, scrubViewModel, vecText } from "./transforms";
-import { worldViewModel } from "./world";
+import { REJECTED, worldViewModel } from "./world";
 
 /** The journey at a stage of the pyramid's draw call (the second one), with the pyramid's tip followed. */
 const setup = (stage: StageId, scrub = 1) => {
@@ -142,6 +142,20 @@ describe("world view during the transformations", () => {
     const frag = worldViewModel(defaultScene, setup("fragment").getState(), trace);
     expect(frag.screen!.rgba).toHaveLength(width * height * 4);
     expect(scrubViewModel(setup("viewport", 0.5).getState()).visible).toBe(true);
+  });
+
+  it("marks the sphere's fragments that fail the early depth test in red, and shades only the rest", () => {
+    const j = createJourney(defaultScene);
+    j.goToStage(stageIndexOf("depthTest"));
+    j.goToDrawCall(defaultScene.objects.findIndex((o) => o.id === "sphere"));
+    expect(STAGES[j.getState().stageIndex].id).toBe("depthTest");
+    const rgba = worldViewModel(defaultScene, j.getState(), trace).screen!.rgba!;
+    const red = [0, 1, 2].map((i) => Math.round(REJECTED[i] * 255));
+    let reds = 0;
+    for (let i = 0; i < rgba.length; i += 4) if (rgba[i] === red[0] && rgba[i + 1] === red[1] && rgba[i + 2] === red[2]) reds++;
+    expect(reds).toBeGreaterThan(10);
+    const caption = stagePictureViewModel(trace, j.getState()).caption;
+    expect(caption).toMatch(/thrown away without being shaded/);
   });
 
   it("hides the objects that are not in the current draw call", () => {

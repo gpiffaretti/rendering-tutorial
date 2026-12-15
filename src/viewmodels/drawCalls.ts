@@ -6,7 +6,7 @@ import type { JourneyState } from "../journey";
  * and the framebuffer as it stands, filling in one object at a time.
  */
 
-/** True while the journey is inside the per-draw-call loop (stages 1 to 11). */
+/** True while the journey is inside the per-draw-call loop (stages 1 to 12). */
 export const inDrawCall = (state: JourneyState): boolean => isDrawCallStage(state.stageIndex);
 
 /** The draw call the loop stages show. */
@@ -52,7 +52,7 @@ export const drawCallQueueViewModel = (trace: Trace, state: JourneyState): DrawC
   };
   const name = (i: number) => trace.scene.objects.find((o) => o.id === trace.drawCalls[i].objectId)?.name ?? trace.drawCalls[i].objectId;
 
-  // The frame only changes when a draw call's fragments pass the depth test (its last stage).
+  // The colour buffer only changes when a draw call's fragment shader writes (its last stage).
   let fb = trace.drawCalls[0].before;
   let label = "Framebuffer: cleared, nothing drawn yet";
   if (id === "final") {

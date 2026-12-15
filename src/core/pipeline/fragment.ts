@@ -26,8 +26,8 @@ const lit = (base: Color, light: DirectionalLight, intensity: number): Color => 
 ];
 
 /**
- * Stage 10, the fragment shader: one small program run for every covered pixel, deciding its
- * colour from the interpolated varyings. Each object uses one of four shaders:
+ * Stage 11, the fragment shader: one small program run for every fragment that passed the early
+ * depth test, deciding its colour from the interpolated varyings. Each object uses one of four shaders:
  * - vertexColor: the blended vertex colour, unlit (shows interpolation clearly);
  * - flat and lambert: colour × Lambert lighting (flat faces have one normal, so one shade);
  * - checker: a checkerboard looked up from the uv coordinates, then lit.
@@ -61,23 +61,30 @@ export const clearFramebuffer = (width: number, height: number, background: Colo
 type MutableFramebuffer = ReturnType<typeof clearFramebuffer>;
 
 /**
- * Stage 10, the depth test: a fragment only lands if it is nearer than whatever this pixel
- * already holds (the "less than" test). If it passes, it overwrites both the colour and the
- * depth; if not, it is thrown away, however late it arrives. This is why draw order does not
- * matter for which surface you see.
+ * Stage 10, the early depth test: before any shading, a fragment is compared with the depth
+ * buffer, and only lands if it is nearer than whatever this pixel already holds (the "less
+ * than" test). If it passes, its depth is written at once (so later fragments test against it)
+ * and it goes on to the fragment shader; if not, it is thrown away without ever being shaded.
+ *
+ * The spec's order is shade first, then test. Real GPUs test early like this whenever the
+ * shader can't change the outcome (it doesn't write its own depth or discard fragments), which
+ * is true of every shader here, so both orders give the same picture; early saves the shading.
  */
 export const depthTest = (
   fb: MutableFramebuffer,
   fragment: { readonly id: number; readonly x: number; readonly y: number; readonly depth: number },
-  color: Color,
 ): DepthTestResult => {
   const i = fragment.y * fb.width + fragment.x;
   const depthBefore = fb.depth[i];
   const passed = fragment.depth < depthBefore;
   if (passed) {
     fb.depth[i] = fragment.depth;
-    fb.color[i] = color;
     fb.writer[i] = fragment.id;
   }
   return { fragmentId: fragment.id, depthBefore, depth: fragment.depth, passed };
+};
+
+/** Stage 11's output: the shaded colour goes into the colour buffer at the fragment's pixel. */
+export const writeColor = (fb: MutableFramebuffer, fragment: { readonly x: number; readonly y: number }, color: Color) => {
+  fb.color[fragment.y * fb.width + fragment.x] = color;
 };

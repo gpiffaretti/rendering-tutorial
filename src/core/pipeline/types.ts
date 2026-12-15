@@ -144,7 +144,7 @@ export interface Fragment {
   readonly depth: number;
 }
 
-/** Stage 10, first half: what the fragment shader computed. */
+/** Stage 11: what the fragment shader computed (only for fragments that passed the depth test). */
 export interface ShadedFragment {
   readonly fragmentId: number;
   /** The interpolated varyings the shader received. */
@@ -163,17 +163,17 @@ export interface ShadedFragment {
       };
 }
 
-/** Stage 10, second half: the depth test for one fragment. */
+/** Stage 10: the early depth test for one fragment, before any shading. */
 export interface DepthTestResult {
   readonly fragmentId: number;
   /** What the depth buffer held at this pixel before the test. */
   readonly depthBefore: number;
   readonly depth: number;
-  /** Passed fragments overwrite the colour and depth buffers. */
+  /** Passed fragments write their depth and go on to be shaded; the rest are never shaded. */
   readonly passed: boolean;
 }
 
-/** Stage 11: the finished frame. Arrays are row-major, row 0 at the top. */
+/** Stage 12: the finished frame. Arrays are row-major, row 0 at the top. */
 export interface Framebuffer {
   readonly width: number;
   readonly height: number;

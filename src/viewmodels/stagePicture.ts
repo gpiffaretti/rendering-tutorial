@@ -18,6 +18,7 @@ import {
 import type { JourneyState } from "../journey";
 import { currentDrawCall, drawCallObject, inDrawCall, slice, toRgba } from "./drawCalls";
 import { inspectedObject } from "./transforms";
+import { REJECTED } from "./world";
 
 /**
  * The picture for every stage: a few flat 2D panels described as plain shapes. The
@@ -145,6 +146,14 @@ const ndcBox = (): Shape => ({
 /** Darken a colour, for showing earlier draw calls' pixels behind the current one. */
 const dim = (c: Color, k = 0.35): Color => [c[0] * k, c[1] * k, c[2] * k];
 
+/** A depth buffer as greys: lighter is nearer, black where nothing was drawn. */
+const depthPicture = (fb: Trace["framebuffer"]): Color[] =>
+  fb.depth.map((d, i) => {
+    if (fb.writer[i] < 0) return [0, 0, 0];
+    const v = 1 - d ** 8 * 0.85; // depth bunches up near 1, so spread it out to be visible
+    return [v, v, v];
+  });
+
 /** Faint lines between pixels, so single pixels can be counted. */
 const pixelGrid = (width: number, height: number): Shape[] => [
   ...Array.from({ length: width + 1 }, (_, i) => line([i, 0], [i, height], GRID)),
@@ -248,7 +257,7 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
     };
     return {
       panels: [mesh, code],
-      caption: `The mesh stays in model space in GPU memory. This draw call hands it to the GPU with its own Model matrix; everything from here to the depth test happens to the ${o.name.toLowerCase()} alone.`,
+      caption: `The mesh stays in model space in GPU memory. This draw call hands it to the GPU with its own Model matrix; everything from here until its pixels are written happens to the ${o.name.toLowerCase()} alone.`,
     };
   },
 
@@ -556,30 +565,51 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
     };
   },
 
+  depthTest: (trace, state) => {
+    const { width, height } = trace.scene.frame;
+    const colors = objectColors(trace);
+    const dc = currentDrawCall(trace, state);
+    const name = drawCallObject(trace.scene, state).name.toLowerCase();
+    const tests = slice(trace.depthTests, dc.fragments);
+    // Kept fragments in the object's colour, rejected ones in red, over the dimmed frame so far.
+    const pic: Color[] = dc.before.color.map((c) => dim(c));
+    const passedAt = new Set<number>();
+    for (const t of tests) {
+      const f = trace.fragments[t.fragmentId];
+      const i = f.y * width + f.x;
+      if (t.passed) passedAt.add(i);
+      pic[i] = passedAt.has(i) ? (colors[f.objectId].map((v) => v * 0.8) as unknown as Color) : REJECTED;
+    }
+    const passed = tests.filter((d) => d.passed).length;
+    const hidden = tests.length - passed;
+    return {
+      panels: [
+        { label: `Depth test for the ${name}: kept, rejected (red)`, bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(pic) }] },
+        { label: "Depth buffer after (lighter = nearer)", bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(depthPicture(dc.after)) }] },
+      ],
+      caption: `${tests.length} fragments tested before shading. ${passed} were nearer than what the depth buffer held and go on to the fragment shader; ${hidden} were behind something already there and were thrown away without being shaded.`,
+    };
+  },
+
   fragment: (trace, state) => {
     const { width, height } = trace.scene.frame;
     const dc = currentDrawCall(trace, state);
     const name = drawCallObject(trace.scene, state).name.toLowerCase();
-    const fragments = slice(trace.fragments, dc.fragments);
-    const tests = slice(trace.depthTests, dc.fragments);
+    const shaded = slice(trace.shaded, dc.fragments).filter((s) => s !== null);
     // The fragment shader's colours, on top of the dimmed frame so far.
     const shadedPic: Color[] = dc.before.color.map((c) => dim(c));
-    for (const f of fragments) shadedPic[f.y * width + f.x] = trace.shaded[f.id].color;
-    const depth: Color[] = dc.after.depth.map((d, i) => {
-      if (dc.after.writer[i] < 0) return [0, 0, 0];
-      const v = 1 - d ** 8 * 0.85; // depth bunches up near 1, so spread it out to be visible
-      return [v, v, v];
-    });
-    const passed = tests.filter((d) => d.passed).length;
-    const hidden = tests.length - passed;
+    for (const s of shaded) {
+      const f = trace.fragments[s.fragmentId];
+      shadedPic[f.y * width + f.x] = s.color;
+    }
+    const rejected = dc.fragments.end - dc.fragments.start - shaded.length;
     const n = trace.drawCalls.length;
     return {
       panels: [
-        { label: `Shaded: the ${name}`, bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(shadedPic) }] },
-        { label: "Depth buffer after (lighter = nearer)", bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(depth) }] },
+        { label: `Shaded: only the ${name}'s survivors`, bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(shadedPic) }] },
         { label: `Framebuffer after draw call ${dc.index + 1} of ${n}`, bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(dc.after.color) }] },
       ],
-      caption: `${tests.length} fragments shaded. ${passed} passed the depth test and were written to the framebuffer; ${hidden} were behind something already there and were thrown away.`,
+      caption: `${shaded.length} fragments shaded and written to the framebuffer. The ${rejected} rejected by the early depth test were never shaded.`,
     };
   },
 

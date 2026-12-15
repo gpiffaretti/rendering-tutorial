@@ -239,7 +239,7 @@ describe("rasterization (9)", () => {
   });
 });
 
-describe("fragment shading, depth test and final frame (10–11)", () => {
+describe("early depth test, fragment shading and final frame (10–12)", () => {
   it("shows, at every pixel, the same object three.js's raycaster hits first", () => {
     const raycaster = new THREE.Raycaster();
     let agree = 0;
@@ -280,7 +280,7 @@ describe("fragment shading, depth test and final frame (10–11)", () => {
       const nearest = Math.min(...p.fragments.map((f) => f.fragment.depth));
       expect(p.depth).toBe(nearest);
       expect(p.winner!.depth).toBe(nearest);
-      expect(p.color).toEqual(trace.shaded[p.winner!.id].color);
+      expect(p.color).toEqual(trace.shaded[p.winner!.id]!.color);
     }
   });
 
@@ -296,14 +296,23 @@ describe("fragment shading, depth test and final frame (10–11)", () => {
     }
   });
 
+  it("tests depth before shading: only fragments that pass are shaded", () => {
+    expect(trace.shaded).toHaveLength(trace.fragments.length);
+    trace.depthTests.forEach((d, i) => {
+      if (d.passed) expect(trace.shaded[i]!.fragmentId).toBe(i);
+      else expect(trace.shaded[i]).toBeNull();
+    });
+    expect(trace.depthTests.some((d) => !d.passed)).toBe(true);
+  });
+
   it("shades each kind of object with its own formula", () => {
-    const sample = (id: string) => trace.shaded[trace.fragments.find((f) => f.objectId === id)!.id];
+    const sample = (id: string) => trace.shaded.find((s) => s !== null && trace.fragments[s.fragmentId].objectId === id)!;
     expect(sample("pyramid").detail.kind).toBe("vertexColor");
     expect(sample("sphere").detail.kind).toBe("lambert");
     expect(sample("cube").detail.kind).toBe("lambert");
     expect(sample("ground").detail.kind).toBe("checker");
     // Ambient light keeps faces turned away from the light visible.
-    for (const s of trace.shaded) if (s.detail.kind !== "vertexColor") expect(s.detail.light).toBeGreaterThanOrEqual(scene.light.ambient);
+    for (const s of trace.shaded) if (s && s.detail.kind !== "vertexColor") expect(s.detail.light).toBeGreaterThanOrEqual(scene.light.ambient);
   });
 
   it("draws everything with culling off too, since the depth test hides the back faces", () => {

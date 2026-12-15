@@ -38,7 +38,7 @@ describe("journey", () => {
 describe("journey: draw calls", () => {
   const n = defaultScene.objects.length;
 
-  it("loops stages 1 to 11 once per object, then shows the final frame", () => {
+  it("loops stages 1 to 12 once per object, then shows the final frame", () => {
     const j = createJourney(defaultScene);
     const seen: string[] = [];
     while (j.canNext()) {

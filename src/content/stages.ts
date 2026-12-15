@@ -17,7 +17,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "A draw call: the CPU asks the GPU to draw one mesh.",
     body: [
       "The CPU points the GPU at the object's vertex buffer and index buffer, which sit in GPU memory in model space and never change. It also sets the uniforms: the object's Model matrix, and the camera's View and Projection matrices, which are the same for every draw call.",
-      "Then it says \"draw these triangles\". From here until the depth test, everything happens to this one object.",
+      "Then it says \"draw these triangles\". From here until its pixels are written, everything happens to this one object.",
       "The world view shows the mesh the way the GPU receives it: in model space, around its own origin, with no other objects and no camera. Until primitive assembly it is only a list of vertices, so the world view shows them as dots. During a draw call the other objects are hidden: the GPU only ever sees this one mesh.",
       "Use the draw calls in the top bar to jump between them, or skip ahead to the next one.",
     ],
@@ -86,10 +86,18 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
       "In the world view, the covered pixels light up on the grid under the triangles' wireframe. Earlier draw calls' pixels are dimmed.",
     ],
   },
-  fragment: {
-    summary: "The fragment shader colours each fragment; the depth test decides which ones are written.",
+  depthTest: {
+    summary: "Before any shading, each fragment is checked against the depth buffer, and hidden ones are thrown away.",
     body: [
-      "Colours, normals and depth are blended from the triangle's corners, then the shader computes the colour. The depth test compares each fragment with the depth buffer: if an earlier draw call (or this one) already put something nearer at that pixel, the fragment is thrown away. Otherwise its colour and depth are written.",
+      "The depth buffer holds, for every pixel, the depth of the nearest thing drawn there so far. A fragment that is nearer passes: its depth is written straight away, and it goes on to the fragment shader. A fragment behind something an earlier draw call (or this one) already put there is rejected, and is never shaded at all.",
+      "In the world view, the fragments that pass keep the object's colour and the rejected ones turn red. Earlier draw calls' pixels are dimmed.",
+      "The textbook order (and the OpenGL spec) is shade first, then test. Real GPUs run this early depth test whenever the shader can't change the result, which saves shading pixels nobody will see.",
+    ],
+  },
+  fragment: {
+    summary: "The fragment shader colours each fragment that survived the depth test, and the colour is written.",
+    body: [
+      "Colours, normals and texture coordinates are blended from the triangle's corners, then the shader computes the colour, and it goes into the framebuffer. Only the survivors are shaded: the rejected fragments cost nothing here.",
       "This is where the draw call ends: the grid in the world view now shows the framebuffer after it. Press Next to start the next draw call, which draws over this framebuffer.",
     ],
   },

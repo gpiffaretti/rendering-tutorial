@@ -81,7 +81,7 @@ export const SCREEN_DEPTH_THICKNESS = 0.6;
 export const NDC_DISPLAY_SCALE = 3;
 
 /** Stages whose results live in clip space or NDC: from the Projection matrix to the depth test. */
-const CLIP_SPACE_STAGES = new Set(["projection", "vertexShader", "assembly", "clipping", "divide", "viewport", "rasterize", "fragment"]);
+const CLIP_SPACE_STAGES = new Set(["projection", "vertexShader", "assembly", "clipping", "divide", "viewport", "rasterize", "depthTest", "fragment"]);
 
 export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace => {
   const id = stageId(state);
@@ -337,7 +337,7 @@ export interface FollowedVertexVM {
 /** Which row of the followed-vertex table the current stage produces. */
 const CURRENT_ROW: Record<(typeof STAGES)[number]["id"], number> = {
   scene: 0, drawCall: 0, model: 1, view: 2, projection: 3, vertexShader: 3, assembly: 3, clipping: 3,
-  divide: 4, viewport: 5, rasterize: 5, fragment: 5, final: 5,
+  divide: 4, viewport: 5, rasterize: 5, depthTest: 5, fragment: 5, final: 5,
 };
 
 /** The pinned vertex in every space, with the current stage's value live as the scrub moves. */
