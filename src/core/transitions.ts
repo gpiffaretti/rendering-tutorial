@@ -29,7 +29,14 @@ export const VIEW_PHASES: readonly TransitionPhase[] = [
   { name: "Turn to look down −Z", from: 0.5, to: 1 },
 ];
 
-export const PROJECTION_PHASES: readonly TransitionPhase[] = [{ name: "Squash the frustum", from: 0, to: 1 }];
+/**
+ * First the frustum squashes into the −1..1 box with the world view held still; only then does
+ * the world view move in on the (small) box, so the two motions never happen at once.
+ */
+export const PROJECTION_PHASES: readonly TransitionPhase[] = [
+  { name: "Squash the frustum", from: 0, to: 0.6 },
+  { name: "Move in on the box", from: 0.6, to: 1 },
+];
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => v * v * (3 - 2 * v);

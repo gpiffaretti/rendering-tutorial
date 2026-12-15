@@ -268,7 +268,7 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
     showCamera: !space.modelSpace && !space.projective,
     showFrustum: !space.modelSpace,
     // The dashed box is the target the frustum squashes into; once it has, the frustum is the box.
-    clipBoxEdges: space.projective && (space.focus ?? 0) < 1 ? boxEdges : [],
+    clipBoxEdges: space.projective && !space.squashed ? boxEdges : [],
     spaceName: finalFrame ? `The finished frame: ${finalFrame.width}×${finalFrame.height} pixels` : space.name,
     finalFrame,
   };

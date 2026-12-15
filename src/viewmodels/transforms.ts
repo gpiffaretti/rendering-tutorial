@@ -77,6 +77,8 @@ export interface DisplaySpace {
    * at its true size, small next to the scene, so the view closes in as the frustum squashes.
    */
   readonly focus?: number;
+  /** True once the frustum has fully squashed into the −1..1 box. */
+  readonly squashed?: boolean;
 }
 
 /** How thick the depth range is drawn once the box has become the pixel grid. */
@@ -105,7 +107,7 @@ export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace =>
     // turns clip space's +z back into camera space's −z, so the picture never turns inside out:
     // at the start of the Projection stage this is exactly camera space.
     const t = id === "projection" ? state.scrub : 1;
-    const [p] = phaseProgress(PROJECTION_PHASES, t);
+    const [p, zoom] = phaseProgress(PROJECTION_PHASES, t);
     const k = 1 + (NDC_DISPLAY_SCALE - 1) * p;
     // From the viewport stage on, the box stretches to the frame's aspect and flattens in depth:
     // the pixel grid, with depth (0..1) kept as a thin slab behind it.
@@ -123,7 +125,7 @@ export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace =>
           : v > 0
             ? "NDC → screen pixels"
             : "Clip space ÷ w (NDC): the −1..1 box";
-    return { name, world, object: (o) => multiply(world, objectModel(o)), projective: true, ndcScale: [k * ax, k, k * az], screen: v, focus: p };
+    return { name, world, object: (o) => multiply(world, objectModel(o)), projective: true, ndcScale: [k * ax, k, k * az], screen: v, focus: zoom, squashed: p >= 1 };
   }
   if (id === "view") {
     const v = viewMatrixAt(scene.camera, state.scrub);

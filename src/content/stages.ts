@@ -41,7 +41,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "The Projection matrix turns the camera's view pyramid into clip space.",
     body: [
       "Points get a fourth number, w, which holds how far in front of the camera they are. A point is inside the view when x, y and z all lie between −w and w.",
-      "The world view shows the result after dividing by w (stage 8 does that for real): the frustum squashes into the −1..1 box, and the vertices squash with it. Far things shrink, and depth bunches up towards the far side of the box. The box is drawn at its true size, 2 units across, so the view moves in on it.",
+      "The world view shows the result after dividing by w (stage 8 does that for real): the frustum squashes into the −1..1 box, and the vertices squash with it. Far things shrink, and depth bunches up towards the far side of the box. The box is drawn at its true size, 2 units across, so once the squash is done the view moves in on it.",
       "In the x-against-w picture, watch the orange vertex: its w grows from 1 to its distance from the camera.",
     ],
   },
