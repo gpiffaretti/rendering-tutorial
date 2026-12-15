@@ -1,7 +1,5 @@
 import {
-  activePhase,
   frustumCorners,
-  MODEL_PHASES,
   modelMatrixAt,
   projectionMatrixAt,
   STAGES,
@@ -16,7 +14,7 @@ import {
   type Vec4,
 } from "../core";
 import type { JourneyState } from "../journey";
-import { inspectedObject } from "./transforms";
+import { activeModelObject, inspectedObject, objectStep, objectStepLabel } from "./transforms";
 
 /**
  * Milestone 3's "basic picture" for every stage: a few flat 2D panels described as plain
@@ -195,18 +193,23 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
   },
 
   model: (trace, state) => {
-    const t = state.scrub;
+    const { scene } = trace;
     const colors = objectColors(trace);
-    const inspected = inspectedObject(trace.scene, state);
+    const inspected = inspectedObject(scene, state);
+    const active = activeModelObject(scene, state);
     const shapes: Shape[] = AXES.map(([d, c]) => line(oblique([0, 0, 0]), oblique([d[0] * 2, d[1] * 2, d[2] * 2]), c, 1.5));
-    for (const o of trace.scene.objects) {
-      const m = modelMatrixAt(o.transform, t);
+    // Objects are drawn one after another: waiting ones are not there yet, the current one fades in and moves.
+    for (const o of scene.objects) {
+      const step = objectStep(scene, state, o);
+      if (step.opacity <= 0) continue;
+      const m = modelMatrixAt(o.transform, step.progress);
       const pts = o.mesh.positions.map((p) => oblique(transformPoint(m, p)));
-      const strong = o.id === state.selectedObjectId || o.id === inspected.id;
-      shapes.push(...meshEdges(o.mesh.indices).map(([a, b]) => line(pts[a], pts[b], css(colors[o.id], strong ? 1 : 0.6), strong ? 2 : 1)));
+      const strong = o === active || (!active && o.id === state.selectedObjectId);
+      const alpha = step.opacity * (strong ? 1 : 0.6);
+      shapes.push(...meshEdges(o.mesh.indices).map(([a, b]) => line(pts[a], pts[b], css(colors[o.id], alpha), strong ? 2 : 1)));
     }
     // Hovering the matrix inspector shows what that part of M does to the inspected object.
-    const m = modelMatrixAt(inspected.transform, t);
+    const m = modelMatrixAt(inspected.transform, objectStep(scene, state, inspected).progress);
     const origin = transformPoint(m, [0, 0, 0]);
     if (state.hoveredMatrixGroup === "translation") {
       shapes.push(line(oblique([0, 0, 0]), oblique(origin), FOLLOW, 2.5, true), { kind: "dot", at: oblique(origin), color: FOLLOW, radius: 4 });
@@ -214,18 +217,45 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
     if (state.hoveredMatrixGroup === "linear") {
       AXES.forEach(([, c], i) => shapes.push(line(oblique(origin), oblique(transformPoint(m, [i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0])), c, 3)));
     }
-    shapes.push({ kind: "dot", at: oblique(trace.scene.camera.position), color: FRAME, radius: 5 }, { kind: "text", at: oblique(trace.scene.camera.position), text: "  camera", color: FRAME });
-    shapes.push(...followedMarker(trace, state, (o, p) => oblique(transformPoint(modelMatrixAt(o.transform, t), p))));
+    shapes.push({ kind: "dot", at: oblique(scene.camera.position), color: FRAME, radius: 5 }, { kind: "text", at: oblique(scene.camera.position), text: "  camera", color: FRAME });
+    shapes.push(
+      ...followedMarker(trace, state, (o, p) => {
+        const step = objectStep(scene, state, o);
+        return step.opacity > 0 ? oblique(transformPoint(modelMatrixAt(o.transform, step.progress), p)) : null;
+      }),
+    );
 
     // Frame the finished scene and the camera; the big ground plane may run off the edges.
     const near = (p: Vec3) => p.every((c) => Math.abs(c) <= 5.5);
     const pts = Object.values(trace.vertices).flatMap((vs) => vs.filter((v) => near(v.world)).map((v) => oblique(v.world)));
-    const phase = MODEL_PHASES[activePhase(MODEL_PHASES, t)].name;
-    const caption =
-      t >= 1
-        ? "Every object scaled, turned and moved into one shared world."
-        : { Scale: "Scaling: each object grows or shrinks around its own origin.", Rotate: "Rotating: each object turns around its own origin.", Translate: "Translating: each object slides from the origin to its place in the world." }[phase]!;
-    return { panels: [{ label: "World space", bounds: fit([...pts, oblique(trace.scene.camera.position)], 0.1), yDown: false, shapes }], caption };
+    const bounds = fit([...pts, oblique(scene.camera.position)], 0.1);
+
+    // The draw loop, top left: which objects are done, which is being placed, which are waiting.
+    const [x0, , x1, y1] = bounds;
+    const lineH = (bounds[3] - bounds[1]) * 0.05;
+    const at = (row: number): P2 => [x0 + (x1 - x0) * 0.02, y1 - lineH * (row + 1)];
+    shapes.push({ kind: "text", at: at(0), text: "for each object:", color: MUTED });
+    scene.objects.forEach((o, i) => {
+      const step = objectStep(scene, state, o);
+      const [mark, color] = step.state === "done" ? ["✓", "#3ccf6e"] : step.state === "waiting" ? ["○", MUTED] : ["▶", FRAME];
+      const label = step.state === "done" || step.state === "waiting" ? o.name : `${o.name} · ${objectStepLabel(step)}`;
+      shapes.push({ kind: "text", at: at(i + 1), text: `  ${mark} ${label}`, color });
+    });
+
+    let caption = "Every object scaled, turned and moved into one shared world, one draw call at a time.";
+    if (active) {
+      const step = objectStep(scene, state, active);
+      const name = active.name.toLowerCase();
+      caption =
+        step.state === "fading"
+          ? `Next draw call: the ${name} appears at its own origin, in model space.`
+          : {
+              scale: `Scaling: the ${name} grows or shrinks around its own origin.`,
+              rotate: `Rotating: the ${name} turns around its own origin.`,
+              translate: `Translating: the ${name} slides from the origin to its place in the world.`,
+            }[objectStepLabel(step)] ?? caption;
+    }
+    return { panels: [{ label: "World space", bounds, yDown: false, shapes }], caption };
   },
 
   view: (trace, state) => {

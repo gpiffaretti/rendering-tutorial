@@ -117,6 +117,35 @@ export const projectionMatrixAt = (camera: Camera, t: number): Mat4 => {
   return DEPTH_FLIP.map((v, i) => lerp(v, target[i], p));
 };
 
+/**
+ * Stage 1 draws objects one at a time, like a renderer's draw loop: each object gets an
+ * equal slice of the scrub. Within its slice it first fades in at its own origin, then its
+ * Model matrix plays (scale, rotate, translate).
+ */
+export const MODEL_FADE_SHARE = 0.2;
+
+export interface ObjectStep {
+  /** Model-matrix progress for this object, 0..1 (feed it to modelMatrixAt). */
+  readonly progress: number;
+  /** 0 before its turn, rising to 1 while it fades in. */
+  readonly opacity: number;
+  readonly state: "waiting" | "fading" | "active" | "done";
+}
+
+/** Where object number `index` of `count` is at overall stage-1 progress `t`. */
+export const modelStep = (t: number, index: number, count: number): ObjectStep => {
+  if (t >= 1) return { progress: 1, opacity: 1, state: "done" };
+  const raw = t * count - index;
+  const u = clamp01(raw);
+  const opacity = clamp01(u / MODEL_FADE_SHARE);
+  const progress = clamp01((u - MODEL_FADE_SHARE) / (1 - MODEL_FADE_SHARE));
+  const state = u >= 1 ? "done" : raw < 0 ? "waiting" : u < MODEL_FADE_SHARE ? "fading" : "active";
+  return { progress, opacity, state };
+};
+
+/** Which object is being drawn at overall stage-1 progress `t` (the last once finished). */
+export const activeObjectIndex = (t: number, count: number): number => Math.min(count - 1, Math.max(0, Math.floor(t * count)));
+
 /** The matrix each transformation stage animates, keyed by stage id. */
 export const TRANSITION_STAGES = ["model", "view", "projection"] as const;
 export type TransitionStageId = (typeof TRANSITION_STAGES)[number];

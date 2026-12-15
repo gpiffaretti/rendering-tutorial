@@ -7,8 +7,12 @@ import {
   isTransitionStage,
   modelMatrix,
   modelMatrixAt,
+  modelStep,
+  activeObjectIndex,
+  type ObjectStep,
   multiply,
   projectionMatrixAt,
+  MODEL_PHASES,
   STAGES,
   toPoint4,
   transform,
@@ -49,24 +53,53 @@ export interface DisplaySpace {
   readonly name: string;
   readonly world: Mat4;
   readonly object: (o: SceneObject) => Mat4;
+  /** 0 = not drawn yet, 1 = fully visible (stage 1 fades objects in one at a time). */
+  readonly opacity: (o: SceneObject) => number;
 }
+
+const DONE: ObjectStep = { progress: 1, opacity: 1, state: "done" };
+
+/** Where an object is in stage 1's draw loop; every object is done at other stages. */
+export const objectStep = (scene: Scene, state: JourneyState, o: SceneObject): ObjectStep =>
+  stageId(state) === "model" ? modelStep(state.scrub, scene.objects.indexOf(o), scene.objects.length) : DONE;
 
 export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace => {
   const id = stageId(state);
-  if (id === "model") return { name: "World space", world: identity(), object: (o) => modelMatrixAt(o.transform, state.scrub) };
+  const opaque = () => 1;
+  if (id === "model")
+    return {
+      name: "World space",
+      world: identity(),
+      object: (o) => modelMatrixAt(o.transform, objectStep(scene, state, o).progress),
+      opacity: (o) => objectStep(scene, state, o).opacity,
+    };
   if (id === "view" || id === "projection") {
     const v = id === "view" ? viewMatrixAt(scene.camera, state.scrub) : viewMatrix(scene.camera);
     const name = id === "view" && state.scrub < 1 ? "World → camera space" : "Camera space";
-    return { name, world: v, object: (o) => multiply(v, objectModel(o)) };
+    return { name, world: v, object: (o) => multiply(v, objectModel(o)), opacity: opaque };
   }
-  return { name: "World space", world: identity(), object: objectModel };
+  return { name: "World space", world: identity(), object: objectModel, opacity: opaque };
 };
 
-/** The object the matrix inspector talks about: the selected one, else the followed vertex's, else the first. */
+/** The object stage 1 is placing right now, or null when it has finished. */
+export const activeModelObject = (scene: Scene, state: JourneyState): SceneObject | null =>
+  stageId(state) === "model" && state.scrub < 1 ? scene.objects[activeObjectIndex(state.scrub, scene.objects.length)] : null;
+
+/**
+ * The object the matrix inspector talks about: while stage 1 plays, the one being placed;
+ * otherwise the selected one, else the followed vertex's, else the first.
+ */
 export const inspectedObject = (scene: Scene, state: JourneyState): SceneObject =>
+  activeModelObject(scene, state) ??
   scene.objects.find((o) => o.id === state.selectedObjectId) ??
   scene.objects.find((o) => o.id === state.followed?.objectId) ??
   scene.objects[0];
+
+const STEP_WORDS: Record<ObjectStep["state"], string> = { waiting: "waiting", fading: "fading in", active: "", done: "in place" };
+
+/** "fading in", "rotate", "in place"…: what is happening to one object in stage 1. */
+export const objectStepLabel = (step: ObjectStep): string =>
+  step.state === "active" ? MODEL_PHASES[activePhase(MODEL_PHASES, step.progress)].name.toLowerCase() : STEP_WORDS[step.state];
 
 // ---------------------------------------------------------------- scrub bar
 
@@ -78,9 +111,22 @@ export interface ScrubVM {
   readonly phases: readonly { readonly name: string; readonly active: boolean; readonly from: number; readonly to: number }[];
 }
 
-export const scrubViewModel = (state: JourneyState): ScrubVM => {
+export const scrubViewModel = (scene: Scene, state: JourneyState): ScrubVM => {
   const id = stageId(state);
   if (!isTransitionStage(id)) return { visible: false, value: 1, playing: false, percent: "", phases: [] };
+  if (id === "model") {
+    // One slice of the slider per object, in draw order.
+    const n = scene.objects.length;
+    const active = activeModelObject(scene, state);
+    const step = active && objectStep(scene, state, active);
+    return {
+      visible: true,
+      value: state.scrub,
+      playing: state.playing,
+      percent: active && step ? `${active.name}: ${objectStepLabel(step)} · ${Math.round(state.scrub * 100)}%` : "100%",
+      phases: scene.objects.map((o, i) => ({ name: o.name, from: i / n, to: (i + 1) / n, active: o === active })),
+    };
+  }
   const phases = transitionPhases[id];
   const active = activePhase(phases, state.scrub);
   return {
@@ -175,7 +221,7 @@ const MATRIX_TITLES = {
 } as const;
 
 const FORMULAS = {
-  model: "M = T · R · S (scale first, then rotate, then translate)",
+  model: "M = T · R · S (scale first, then rotate, then translate). Each object has its own M, drawn one after another.",
   view: "V = R · T(−camera position): move the camera to the origin, then turn it",
   projection: "Starts from a depth flip (camera space looks down −z, clip space down +z) and blends into P",
   vertexShader: "gl_Position = P · V · M · position",
@@ -189,7 +235,7 @@ export const matrixInspectorViewModel = (trace: Trace, state: JourneyState): Mat
   const obj = inspectedObject(scene, state);
   const objMatrices = trace.objects.find((m) => m.objectId === obj.id)!;
   const matrix: Mat4 = {
-    model: () => modelMatrixAt(obj.transform, state.scrub),
+    model: () => modelMatrixAt(obj.transform, objectStep(scene, state, obj).progress),
     view: () => viewMatrixAt(scene.camera, state.scrub),
     projection: () => projectionMatrixAt(scene.camera, state.scrub),
     vertexShader: () => objMatrices.mvp,
@@ -206,7 +252,9 @@ export const matrixInspectorViewModel = (trace: Trace, state: JourneyState): Mat
   const hovered = defs.find((g) => g.id === state.hoveredMatrixGroup);
 
   let status = "final";
-  if (isTransitionStage(id) && state.scrub < 1) {
+  if (id === "model" && state.scrub < 1) {
+    status = `at ${Math.round(state.scrub * 100)}%: ${obj.name.toLowerCase()} ${objectStepLabel(objectStep(scene, state, obj))}`;
+  } else if (isTransitionStage(id) && state.scrub < 1) {
     const phases = transitionPhases[id];
     status = `at ${Math.round(state.scrub * 100)}%: ${phases[activePhase(phases, state.scrub)].name.toLowerCase()}`;
   }
@@ -282,7 +330,7 @@ export const followedVertexViewModel = (trace: Trace, state: JourneyState): Foll
   const current = CURRENT_ROW[id];
   const t = state.scrub;
 
-  const world = id === "model" ? transformPoint(modelMatrixAt(obj.transform, t), v.model) : v.world;
+  const world = id === "model" ? transformPoint(modelMatrixAt(obj.transform, objectStep(trace.scene, state, obj).progress), v.model) : v.world;
   const eye = id === "view" ? transformPoint(viewMatrixAt(trace.scene.camera, t), v.world) : v.eye;
   const clip = id === "projection" ? transform(projectionMatrixAt(trace.scene.camera, t), toPoint4(v.eye)) : v.clip;
   const values = [
@@ -322,5 +370,5 @@ export const followedDisplayPosition = (scene: Scene, state: JourneyState, space
   const f = state.followed;
   const obj = f && scene.objects.find((o) => o.id === f.objectId);
   const p = obj?.mesh.positions[f!.index];
-  return p ? transformPoint(space.object(obj!), p) : null;
+  return p && space.opacity(obj!) > 0 ? transformPoint(space.object(obj!), p) : null;
 };

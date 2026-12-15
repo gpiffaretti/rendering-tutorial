@@ -92,7 +92,7 @@ const render = () => {
   else showVertexTable(vertexTableViewModel(scene, state));
   showFollowed(followedVertexViewModel(t, state));
   updateCameraControls(cameraControlsViewModel(state));
-  updateScrubBar(scrubViewModel(state));
+  updateScrubBar(scrubViewModel(scene, state));
 
   const dk = [t, state.selectedObjectId];
   if (dk.some((k, i) => k !== debugKey[i])) {

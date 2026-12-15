@@ -29,7 +29,7 @@ describe("matrix inspector", () => {
   it("shows the identity at the start of a transformation and names the running phase", () => {
     const vm = matrixInspectorViewModel(trace, setup(1, 0).getState())!;
     expect(vm.cells.map((c) => c.value)).toEqual(["1.00", "0.00", "0.00", "0.00", "0.00", "1.00", "0.00", "0.00", "0.00", "0.00", "1.00", "0.00", "0.00", "0.00", "0.00", "1.00"]);
-    expect(matrixInspectorViewModel(trace, setup(1, 0.5).getState())!.status).toBe("at 50%: rotate");
+    expect(matrixInspectorViewModel(trace, setup(1, 0.4).getState())!.status).toBe("at 40%: pyramid rotate");
   });
 
   it("highlights the hovered group and explains it", () => {
@@ -71,7 +71,7 @@ describe("world view during the transformations", () => {
   });
 
   it("starts every object at the origin when the Model transition starts", () => {
-    const vm = worldViewModel(defaultScene, setup(1, 0).getState());
+    const vm = worldViewModel(defaultScene, setup(1, 0.26).getState()); // the pyramid's turn has just begun
     expect(vm.followed).toEqual([0, 1, 0]);
   });
 });
@@ -85,8 +85,30 @@ describe("transformation pictures", () => {
         for (const s of p.shapes) if (s.kind === "path") s.points.flat().forEach((n) => expect(Number.isFinite(n)).toBe(true));
       }
     }
-    const sv = scrubViewModel(setup(stage, 0.1).getState());
+    const sv = scrubViewModel(defaultScene, setup(stage, 0.1).getState());
     expect(sv.visible).toBe(true);
     expect(sv.phases.filter((p) => p.active)).toHaveLength(1);
+  });
+});
+
+describe("stage 1 draw loop in the views", () => {
+  it("hides objects that are waiting, fades in the current one, and inspects it", () => {
+    const state = setup(1, 0.25 + 0.25 * 0.1).getState(); // the pyramid's turn, half faded in
+    const world = worldViewModel(defaultScene, state);
+    const op = Object.fromEntries(world.objects.map((o) => [o.id, o.opacity]));
+    expect(op.cube).toBe(1);
+    expect(op.pyramid).toBeCloseTo(0.5);
+    expect(op.sphere).toBe(0);
+    expect(matrixInspectorViewModel(trace, state)!.title).toContain("Pyramid");
+    const scrub = scrubViewModel(defaultScene, state);
+    expect(scrub.phases.map((p) => p.name)).toEqual(defaultScene.objects.map((o) => o.name));
+    expect(scrub.phases.find((p) => p.active)?.name).toBe("Pyramid");
+    expect(scrub.percent).toContain("fading in");
+    const picture = stagePictureViewModel(trace, state);
+    expect(picture.caption).toMatch(/pyramid appears/);
+  });
+
+  it("hides the followed vertex until its object is drawn", () => {
+    expect(worldViewModel(defaultScene, setup(1, 0.1).getState()).followed).toBeNull();
   });
 });

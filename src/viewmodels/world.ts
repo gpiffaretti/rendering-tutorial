@@ -23,6 +23,8 @@ export interface WorldObjectVM {
   /** Model space → where it is drawn (world space, or camera space in stages 2 and 3), column-major. */
   readonly modelMatrix: Mat4;
   readonly selected: boolean;
+  /** 0 = hidden, 1 = solid; stage 1 fades objects in one at a time. */
+  readonly opacity: number;
   /** Draw a checkerboard instead of the vertex colour (the ground plane). */
   readonly checker: boolean;
 }
@@ -70,6 +72,7 @@ export const worldViewModel = (scene: Scene, state: JourneyState): WorldViewVM =
       indices: o.mesh.indices,
       modelMatrix: space.object(o),
       selected: o.id === state.selectedObjectId,
+      opacity: space.opacity(o),
       checker: o.shading === "checker",
     })),
     camera: { worldMatrix: multiply(space.world, cameraWorldMatrix(scene.camera)), position: f.apex },

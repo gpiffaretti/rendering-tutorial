@@ -4,10 +4,13 @@ import { modelMatrix, multiply, transformPoint, type Mat4 } from "./math/mat4";
 import { defaultScene } from "./scene/defaultScene";
 import { projectionMatrix, viewMatrix } from "./scene/camera";
 import {
+  activeObjectIndex,
   activePhase,
   DEPTH_FLIP,
   matrixFromQuat,
+  MODEL_FADE_SHARE,
   MODEL_PHASES,
+  modelStep,
   modelMatrixAt,
   projectionMatrixAt,
   quatFromMatrix,
@@ -61,5 +64,25 @@ describe("transitions", () => {
     const r = matrixFromQuat(q);
     // Rotation part matches; translation is dropped.
     close(multiply(r, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]).slice(0, 11), view.slice(0, 11));
+  });
+});
+
+describe("stage 1 draw loop", () => {
+  it("places objects one at a time, each fading in before it moves", () => {
+    const n = 4;
+    // A quarter of the way in, the first object is done and the second is just starting.
+    expect(modelStep(0.25, 0, n)).toMatchObject({ state: "done", opacity: 1, progress: 1 });
+    expect(modelStep(0.25, 1, n)).toMatchObject({ state: "fading", opacity: 0, progress: 0 });
+    expect(modelStep(0.25, 2, n)).toMatchObject({ state: "waiting", opacity: 0, progress: 0 });
+    // Early in its slice an object is fading in at its origin, not yet transformed.
+    const fading = modelStep(0.25 + 0.25 * MODEL_FADE_SHARE * 0.5, 1, n);
+    expect(fading.state).toBe("fading");
+    expect(fading.opacity).toBeCloseTo(0.5);
+    expect(fading.progress).toBe(0);
+    // Then it is fully visible while its Model matrix plays.
+    expect(modelStep(0.4, 1, n)).toMatchObject({ state: "active", opacity: 1 });
+    expect(activeObjectIndex(0.4, n)).toBe(1);
+    expect(activeObjectIndex(1, n)).toBe(3);
+    expect(modelStep(1, 3, n).state).toBe("done");
   });
 });

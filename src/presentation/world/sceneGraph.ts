@@ -81,10 +81,20 @@ export class SceneGraph {
       const mesh = this.meshes.get(o.id)!;
       mesh.matrix.copy(m);
       mesh.matrixWorldNeedsUpdate = true;
+      // Stage 1 fades each object in when its turn in the draw loop comes.
+      mesh.visible = o.opacity > 0;
+      const material = mesh.material as THREE.MeshLambertMaterial;
+      const fading = o.opacity < 1;
+      if (material.transparent !== fading) {
+        material.transparent = fading;
+        material.depthWrite = !fading;
+        material.needsUpdate = true;
+      }
+      material.opacity = o.opacity;
       const outline = this.outlines.get(o.id)!;
       outline.matrix.copy(m);
       outline.matrixWorldNeedsUpdate = true;
-      outline.visible = o.selected;
+      outline.visible = o.selected && o.opacity > 0;
     }
 
     this.gizmo.matrix.copy(toMatrix4(vm.camera.worldMatrix));
