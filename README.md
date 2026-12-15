@@ -12,6 +12,10 @@ npm run lint       # includes the layer-boundary rule
 npm run build      # type-checks, then builds to dist/
 ```
 
+## Deploying
+
+Every push to `main` builds the app and publishes it to GitHub Pages (`.github/workflows/deploy.yml`). One-time setup: in the repo's **Settings → Pages**, set **Source** to **GitHub Actions**. The Vite `base` is relative (`./`), so the build works under `https://<user>.github.io/rendering-tutorial/` without changes.
+
 ## Architecture
 
 The code is split into four layers, and dependencies only point downward. ESLint's `no-restricted-imports` enforces this (see `eslint.config.js`), and `src/core/layers.test.ts` proves the rule fires. The lower layers are also type-checked without DOM types (`tsconfig.domain.json`).
