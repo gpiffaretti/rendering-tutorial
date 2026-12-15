@@ -33,7 +33,7 @@ The pipeline's conventions: matrices are column-major (same as WebGL and three.j
 
 1. **Skeleton** (done): project setup, scene definition, world view with orbit controls, camera gizmo and frustum, camera preview, stage timeline shell.
 2. **Teaching pipeline, maths only** (done): every stage from vertex shader to final frame computed on the CPU in `src/core/pipeline`, `runPipeline` keeps every intermediate result, tests cross-check it against three.js. A "Debug: CPU pipeline trace" drawer under the stage view shows the CPU frame and per-stage counts.
-3. Vertical slice: a basic picture for every stage.
+3. **Vertical slice** (done): the stage view draws a basic 2D picture for every stage, 0 to 11, from the trace (`src/viewmodels/stagePicture.ts` describes the shapes, `src/presentation/stage/stageCanvas.ts` draws them), with short placeholder text per stage. Stage 11 shows the CPU frame beside the GPU render.
 4. Transformations chapter polished.
 5. Pixels chapter polished.
 6. Content and polish.

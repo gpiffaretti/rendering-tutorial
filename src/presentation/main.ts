@@ -4,6 +4,7 @@ import { createJourney } from "../journey";
 import {
   cameraControlsViewModel,
   debugDumpViewModel,
+  stagePictureViewModel,
   explanationViewModel,
   timelineViewModel,
   vertexTableViewModel,
@@ -13,6 +14,7 @@ import { createCameraControls } from "./panels/cameraControls";
 import { renderDebugDump } from "./panels/debugDump";
 import { renderExplanation, renderVertexTable } from "./panels/explanation";
 import { bindStepper, renderTimeline, updateStepper } from "./panels/timeline";
+import { StageCanvas } from "./stage/stageCanvas";
 import { CameraPreview } from "./world/cameraPreview";
 import { SceneGraph } from "./world/sceneGraph";
 import { WorldView } from "./world/worldView";
@@ -22,7 +24,8 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const journey = createJourney(defaultScene);
 const graph = new SceneGraph(worldViewModel(journey.currentScene(), journey.getState()));
 const worldView = new WorldView($("world-view"), graph, (id) => journey.selectObject(id));
-const preview = new CameraPreview($("stage-view"), graph, defaultScene.camera.aspect);
+const preview = new CameraPreview($("gpu-preview"), graph, defaultScene.camera.aspect);
+const stageCanvas = new StageCanvas($("stage-picture"));
 const updateCameraControls = createCameraControls($("camera-controls"), journey);
 const [back, next, label] = [$<HTMLButtonElement>("back"), $<HTMLButtonElement>("next"), $("stage-label")];
 bindStepper(back, next, journey);
@@ -50,10 +53,10 @@ const render = () => {
   renderVertexTable($("inspector"), vertexTableViewModel(scene, state));
   updateCameraControls(cameraControlsViewModel(state));
   renderDebugDump($("debug-dump"), debugDumpViewModel(currentTrace(), state));
-  $("stage-note").textContent =
-    state.stageIndex === 0
-      ? "This is the GPU's render through the tutorial camera. Each stage will get its own picture here."
-      : "This stage's picture arrives in a later milestone.";
+  const picture = stagePictureViewModel(currentTrace(), state);
+  stageCanvas.update(picture);
+  $("gpu-preview").hidden = !picture.showGpuPreview;
+  $("stage-note").textContent = picture.caption;
 };
 
 journey.subscribe(render);
