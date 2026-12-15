@@ -75,7 +75,7 @@ export class SceneGraph {
       outline.frustumCulled = false;
 
       const dots = new THREE.Points(mesh.geometry, new THREE.PointsMaterial({ vertexColors: true, size: 7, sizeAttenuation: false }));
-      const wire = new THREE.LineSegments(new THREE.WireframeGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xd8dbe6, transparent: true, opacity: 0.7 }));
+      const wire = new THREE.LineSegments(new THREE.WireframeGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: 0xf2f4fa, transparent: true, opacity: 0.85 }));
       for (const helper of [dots, wire]) {
         helper.matrixAutoUpdate = false;
         helper.frustumCulled = false;
@@ -161,9 +161,10 @@ export class SceneGraph {
         helper.matrixWorldNeedsUpdate = true;
       }
       dots.visible = o.opacity > 0 && o.style === "points";
-      // With the vertices, a faint wireframe shows which mesh they belong to.
+      // With the vertices, the wireframe shows which mesh they belong to: strong enough to read
+      // the shape, a little under the dots so they still stand out.
       wire.visible = o.opacity > 0 && (o.style === "wire" || o.style === "points");
-      (wire.material as THREE.LineBasicMaterial).opacity = o.style === "points" ? 0.3 : 0.7;
+      (wire.material as THREE.LineBasicMaterial).opacity = o.style === "points" ? 0.75 : 0.85;
     }
 
     this.updateScreen(vm);
