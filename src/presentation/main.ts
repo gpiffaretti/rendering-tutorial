@@ -68,6 +68,7 @@ const render = () => {
 
   const world = worldViewModel(scene, state, t);
   graph.update(world);
+  worldView.setScreenFit(world.screen && { amount: world.screen.amount, halfX: world.screen.halfX, halfY: world.screen.halfY });
   worldView.requestRender();
   $("world-space").textContent = world.spaceName;
   preview.setMatrices(cameraWorldMatrix(scene.camera), viewMatrix(scene.camera), projectionMatrix(scene.camera));
