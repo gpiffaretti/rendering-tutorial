@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M8 1 15 14H1z%22 fill=%22%23f5b942%22/%3E%3C/svg%3E" />
+    <title>How a 3D scene becomes a 2D frame</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">From 3D scene to 2D frame</div>
+        <nav id="timeline" class="timeline" aria-label="Stages"></nav>
+        <div class="stepper">
+          <button id="back" type="button">← Back</button>
+          <span id="stage-label" class="stage-label"></span>
+          <button id="next" type="button">Next →</button>
+        </div>
+      </header>
+      <main class="views">
+        <section class="panel world-panel">
+          <div class="panel-title">World view <span class="hint">drag to orbit · scroll to zoom · click an object</span></div>
+          <div id="world-view" class="canvas-host"></div>
+        </section>
+        <section class="panel stage-panel">
+          <div class="panel-title">Stage view <span class="hint">what the camera sees (GPU preview for now)</span></div>
+          <div id="stage-view" class="canvas-host stage-host"></div>
+          <div id="stage-note" class="stage-note"></div>
+        </section>
+      </main>
+      <footer class="bottom">
+        <section id="explanation" class="panel explanation"></section>
+        <section id="inspector" class="panel inspector"></section>
+        <section id="camera-controls" class="panel camera-controls"></section>
+      </footer>
+    </div>
+    <script type="module" src="/src/presentation/main.ts"></script>
+  </body>
+</html>
