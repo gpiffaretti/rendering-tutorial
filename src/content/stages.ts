@@ -17,7 +17,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "The Model matrix places each object in the shared world.",
     body: [
       "Every vertex is multiplied by its object's Model matrix, which scales, rotates and then moves it. After this, all objects use the same coordinates: world space.",
-      "Drag the progress slider to watch the three steps one at a time, and hover the matrix to see which numbers do what. Each object has its own Model matrix; try the sliders to change one.",
+      "Objects are drawn one at a time, like a renderer's draw loop: each one appears at its own origin, then its Model matrix scales, turns and moves it into place. Drag the progress slider to step through them, and hover the matrix to see which numbers do what.",
     ],
   },
   view: {

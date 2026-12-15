@@ -41,8 +41,8 @@ describe("journey: transformations", () => {
     j.next(); // into stage 1, the Model matrix
     expect(j.getState()).toMatchObject({ stageIndex: 1, scrub: 0, playing: true });
     j.tick(1);
-    expect(j.getState().scrub).toBeCloseTo(0.25);
-    j.tick(10);
+    expect(j.getState().scrub).toBeCloseTo(1 / 12);
+    j.tick(20);
     expect(j.getState()).toMatchObject({ scrub: 1, playing: false });
     j.goToStage(3);
     expect(j.getState()).toMatchObject({ scrub: 1, playing: false });

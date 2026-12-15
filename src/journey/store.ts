@@ -43,8 +43,8 @@ export const OBJECT_LIMITS = {
   scale: { min: 0.2, max: 3 },
 } as const;
 
-/** How long one transformation takes to play from 0% to 100%. */
-export const TRANSITION_SECONDS = 4;
+/** How long each transformation takes to play from 0% to 100%. Stage 1 places every object in turn. */
+export const transitionSeconds = (stageId: string, objectCount: number): number => (stageId === "model" ? 3 * objectCount : 4);
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 const clampVec = (v: Vec3, lim: { min: number; max: number }): Vec3 =>
@@ -118,7 +118,7 @@ export const createJourney = (scene: Scene) => {
     /** Advance playback by `seconds` of wall time; stops at 100%. */
     tick(seconds: number) {
       if (!state.playing) return;
-      const scrub = Math.min(1, state.scrub + seconds / TRANSITION_SECONDS);
+      const scrub = Math.min(1, state.scrub + seconds / transitionSeconds(STAGES[state.stageIndex].id, scene.objects.length));
       set({ scrub, playing: scrub < 1 });
     },
     followVertex(ref: VertexRef | null) {
