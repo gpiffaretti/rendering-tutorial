@@ -17,6 +17,11 @@ export class SceneGraph {
   private readonly frustumLines: THREE.LineSegments;
   private readonly nearPlane: THREE.Mesh;
   private readonly light = new THREE.DirectionalLight(0xffffff, 1.6);
+  /** The followed vertex: drawn on top of everything so it never hides behind its own mesh. */
+  private readonly followMarker = new THREE.Mesh(
+    new THREE.SphereGeometry(0.14, 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0xff8a3d, depthTest: false }),
+  );
 
   constructor(vm: WorldViewVM) {
     this.scene.background = new THREE.Color(0x0c0d11);
@@ -43,6 +48,12 @@ export class SceneGraph {
     }
 
     this.buildGizmo();
+    // World axes at the origin, so it is visible where the camera ends up in stage 2.
+    const worldAxes = new THREE.AxesHelper(1.5);
+    worldAxes.layers.set(HELPER_LAYER);
+    this.followMarker.layers.set(HELPER_LAYER);
+    this.followMarker.renderOrder = 10;
+    this.scene.add(worldAxes, this.followMarker);
     this.frustumLines = new THREE.LineSegments(
       new THREE.BufferGeometry(),
       new THREE.LineBasicMaterial({ color: 0xf5b942, transparent: true, opacity: 0.85 }),
@@ -85,6 +96,9 @@ export class SceneGraph {
     );
     const n = vm.nearPlane;
     this.nearPlane.geometry.setAttribute("position", new THREE.Float32BufferAttribute([...n[0], ...n[1], ...n[2], ...n[0], ...n[2], ...n[3]], 3));
+
+    this.followMarker.visible = vm.followed !== null;
+    if (vm.followed) this.followMarker.position.set(...vm.followed);
 
     const d = vm.light.direction;
     this.light.position.set(-d[0] * 10, -d[1] * 10, -d[2] * 10);

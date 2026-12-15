@@ -2,7 +2,7 @@ import type { StageId } from "../core/stages";
 
 /**
  * Explanation text for each stage, kept out of components so a new UX can reuse it.
- * Stages 1 to 11 hold short placeholder text (milestone 3); final wording comes in milestone 6.
+ * Stages 4 to 11 hold short placeholder text (milestone 3); final wording comes in milestone 6.
  */
 export const stageText: Record<StageId, { summary: string; body: string[] }> = {
   scene: {
@@ -17,18 +17,21 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "The Model matrix places each object in the shared world.",
     body: [
       "Every vertex is multiplied by its object's Model matrix, which scales, rotates and then moves it. After this, all objects use the same coordinates: world space.",
+      "Drag the progress slider to watch the three steps one at a time, and hover the matrix to see which numbers do what. Each object has its own Model matrix; try the sliders to change one.",
     ],
   },
   view: {
     summary: "The View matrix moves the whole world so the camera sits at the origin.",
     body: [
       "Instead of moving the camera, we move everything else the opposite way. Afterwards the camera is at (0, 0, 0) looking down −Z, which makes the next steps much simpler.",
+      "It happens in two moves: slide everything so the camera reaches the origin, then turn everything around the origin until the camera looks straight ahead. One View matrix is shared by every object.",
     ],
   },
   projection: {
     summary: "The Projection matrix turns the camera's view pyramid into clip space.",
     body: [
       "Points get a fourth number, w, which holds how far in front of the camera they are. A point is inside the view when x, y and z all lie between −w and w.",
+      "Watch the followed vertex: its w grows from 1 to its distance from the camera. Dividing by w (stage 7) is what turns the frustum into a box and makes far things small.",
     ],
   },
   vertexShader: {

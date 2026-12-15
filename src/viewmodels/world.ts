@@ -1,13 +1,16 @@
 import {
   cameraWorldMatrix,
   frustumCorners,
-  modelMatrix,
+  multiply,
+  transformDirection,
+  transformPoint,
   type Color,
   type Mat4,
   type Scene,
   type Vec3,
 } from "../core";
 import type { JourneyState } from "../journey";
+import { displaySpace, followedDisplayPosition } from "./transforms";
 
 export interface WorldObjectVM {
   readonly id: string;
@@ -17,7 +20,7 @@ export interface WorldObjectVM {
   readonly colors: readonly Color[];
   readonly normals: readonly Vec3[];
   readonly indices: readonly number[];
-  /** Model → World, column-major. */
+  /** Model space → where it is drawn (world space, or camera space in stages 2 and 3), column-major. */
   readonly modelMatrix: Mat4;
   readonly selected: boolean;
   /** Draw a checkerboard instead of the vertex colour (the ground plane). */
@@ -36,11 +39,22 @@ export interface WorldViewVM {
   /** The near-plane rectangle, drawn filled to show where the image is formed. */
   readonly nearPlane: readonly [Vec3, Vec3, Vec3, Vec3];
   readonly light: { readonly direction: Vec3 };
+  /** The followed vertex, where it is drawn right now. */
+  readonly followed: Vec3 | null;
+  /** Which space the world view is showing, such as "Camera space". */
+  readonly spaceName: string;
 }
 
 /** What the world view should draw for the current scene and journey state. */
 export const worldViewModel = (scene: Scene, state: JourneyState): WorldViewVM => {
-  const f = frustumCorners(scene.camera);
+  const space = displaySpace(scene, state);
+  const w = (p: Vec3) => transformPoint(space.world, p);
+  const c = frustumCorners(scene.camera);
+  const f = {
+    apex: w(c.apex),
+    near: c.near.map(w) as unknown as readonly [Vec3, Vec3, Vec3, Vec3],
+    far: c.far.map(w) as unknown as readonly [Vec3, Vec3, Vec3, Vec3],
+  };
   const edges: [Vec3, Vec3][] = [];
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4;
@@ -54,13 +68,15 @@ export const worldViewModel = (scene: Scene, state: JourneyState): WorldViewVM =
       colors: o.mesh.colors,
       normals: o.mesh.normals,
       indices: o.mesh.indices,
-      modelMatrix: modelMatrix(o.transform.position, o.transform.rotationDeg, o.transform.scale),
+      modelMatrix: space.object(o),
       selected: o.id === state.selectedObjectId,
       checker: o.shading === "checker",
     })),
-    camera: { worldMatrix: cameraWorldMatrix(scene.camera), position: scene.camera.position },
+    camera: { worldMatrix: multiply(space.world, cameraWorldMatrix(scene.camera)), position: f.apex },
     frustumEdges: edges,
     nearPlane: f.near,
-    light: { direction: scene.light.direction },
+    light: { direction: transformDirection(space.world, scene.light.direction) },
+    followed: followedDisplayPosition(scene, state, space),
+    spaceName: space.name,
   };
 };

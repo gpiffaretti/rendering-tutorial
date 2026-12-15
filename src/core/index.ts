@@ -6,3 +6,4 @@ export * from "./scene/camera";
 export * from "./scene/defaultScene";
 export * from "./stages";
 export * from "./pipeline";
+export * from "./transitions";

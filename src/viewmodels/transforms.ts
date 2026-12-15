@@ -1,0 +1,326 @@
+import {
+  activePhase,
+  at,
+  followVertex,
+  identity,
+  insideClipVolume,
+  isTransitionStage,
+  modelMatrix,
+  modelMatrixAt,
+  multiply,
+  projectionMatrixAt,
+  STAGES,
+  toPoint4,
+  transform,
+  transformPoint,
+  transitionPhases,
+  viewMatrix,
+  viewMatrixAt,
+  type Mat4,
+  type Scene,
+  type SceneObject,
+  type Trace,
+  type Vec3,
+  type Vec4,
+} from "../core";
+import { OBJECT_LIMITS, type JourneyState } from "../journey";
+
+/**
+ * View models for the transformations chapter (stages 1 to 4): where things are drawn
+ * part-way through a transformation, the matrix inspector and the followed vertex.
+ */
+
+const stageId = (state: JourneyState) => STAGES[state.stageIndex].id;
+
+export const num = (v: number, digits = 2): string => {
+  const s = (Math.abs(v) < 0.5 * 10 ** -digits ? 0 : v).toFixed(digits);
+  return s.startsWith("-") ? `−${s.slice(1)}` : s;
+};
+export const vecText = (v: readonly number[], digits = 2) => `(${v.map((c) => num(c, digits)).join(", ")})`;
+
+const objectModel = (o: SceneObject): Mat4 => modelMatrix(o.transform.position, o.transform.rotationDeg, o.transform.scale);
+
+/**
+ * How the world view and stage pictures place things at the current stage and scrub:
+ * `world` is applied to everything already in world space (camera, frustum), and
+ * `object(o)` takes an object from model space to where it is drawn.
+ */
+export interface DisplaySpace {
+  readonly name: string;
+  readonly world: Mat4;
+  readonly object: (o: SceneObject) => Mat4;
+}
+
+export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace => {
+  const id = stageId(state);
+  if (id === "model") return { name: "World space", world: identity(), object: (o) => modelMatrixAt(o.transform, state.scrub) };
+  if (id === "view" || id === "projection") {
+    const v = id === "view" ? viewMatrixAt(scene.camera, state.scrub) : viewMatrix(scene.camera);
+    const name = id === "view" && state.scrub < 1 ? "World → camera space" : "Camera space";
+    return { name, world: v, object: (o) => multiply(v, objectModel(o)) };
+  }
+  return { name: "World space", world: identity(), object: objectModel };
+};
+
+/** The object the matrix inspector talks about: the selected one, else the followed vertex's, else the first. */
+export const inspectedObject = (scene: Scene, state: JourneyState): SceneObject =>
+  scene.objects.find((o) => o.id === state.selectedObjectId) ??
+  scene.objects.find((o) => o.id === state.followed?.objectId) ??
+  scene.objects[0];
+
+// ---------------------------------------------------------------- scrub bar
+
+export interface ScrubVM {
+  readonly visible: boolean;
+  readonly value: number;
+  readonly playing: boolean;
+  readonly percent: string;
+  readonly phases: readonly { readonly name: string; readonly active: boolean; readonly from: number; readonly to: number }[];
+}
+
+export const scrubViewModel = (state: JourneyState): ScrubVM => {
+  const id = stageId(state);
+  if (!isTransitionStage(id)) return { visible: false, value: 1, playing: false, percent: "", phases: [] };
+  const phases = transitionPhases[id];
+  const active = activePhase(phases, state.scrub);
+  return {
+    visible: true,
+    value: state.scrub,
+    playing: state.playing,
+    percent: `${Math.round(state.scrub * 100)}%`,
+    phases: phases.map((p, i) => ({ name: p.name, from: p.from, to: p.to, active: i === active })),
+  };
+};
+
+// ---------------------------------------------------------------- matrix inspector
+
+export interface MatrixCellVM {
+  readonly value: string;
+  readonly group: string;
+  readonly highlighted: boolean;
+}
+
+export interface MatrixGroupVM {
+  readonly id: string;
+  readonly label: string;
+  readonly hovered: boolean;
+}
+
+export interface SliderVM {
+  readonly key: string;
+  readonly label: string;
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly step: number;
+  readonly display: string;
+}
+
+export interface MatrixInspectorVM {
+  readonly title: string;
+  /** For example "at 65%, rotating" or "final". */
+  readonly status: string;
+  /** How the matrix is built, like "M = T · R · S". */
+  readonly formula: string;
+  /** Row-major: cells[row * 4 + col]. */
+  readonly cells: readonly MatrixCellVM[];
+  readonly groups: readonly MatrixGroupVM[];
+  /** What the hovered group does, or a hint to hover. */
+  readonly note: string;
+  /** The matrix applied to the followed vertex, when it belongs to the matrix's object (or the matrix is shared). */
+  readonly product: { readonly input: string; readonly output: string } | null;
+  /** Sliders that change the inspected object (stage 1 only). */
+  readonly objectControls: { readonly objectId: string; readonly name: string; readonly sliders: readonly SliderVM[]; readonly changed: boolean } | null;
+}
+
+interface GroupDef {
+  readonly id: string;
+  readonly label: string;
+  readonly note: string;
+  readonly cells: (row: number, col: number) => boolean;
+}
+
+const linear = (r: number, c: number) => r < 3 && c < 3;
+const translationCol = (r: number, c: number) => r < 3 && c === 3;
+const bottomRow = (r: number) => r === 3;
+
+const GROUPS: Record<"model" | "view" | "projection" | "vertexShader", readonly GroupDef[]> = {
+  model: [
+    { id: "linear", label: "Scale + rotation", cells: linear, note: "Scale and rotation. Each of the first three columns is where the object's own x, y or z axis ends up in the world, so long columns mean scaling and tilted columns mean turning." },
+    { id: "translation", label: "Translation", cells: translationCol, note: "Translation. The last column is where the object's origin lands in the world: every vertex is moved by these three numbers." },
+    { id: "bottom", label: "Bottom row", cells: bottomRow, note: "Always 0, 0, 0, 1 for a Model matrix, so a point that goes in with w = 1 comes out with w = 1." },
+  ],
+  view: [
+    { id: "linear", label: "Rotation", cells: linear, note: "Rotation. The rows are the camera's right, up and back directions measured in world space. Multiplying by them turns the world so the camera's view lines up with the axes." },
+    { id: "translation", label: "Translation", cells: translationCol, note: "Translation. Moves the camera's position to the origin; it is minus the camera position, measured along the camera's own right, up and back axes." },
+    { id: "bottom", label: "Bottom row", cells: bottomRow, note: "Still 0, 0, 0, 1: the View matrix only moves and turns, so w stays 1." },
+  ],
+  projection: [
+    { id: "xscale", label: "x scale", cells: (r, c) => r === 0 && c === 0, note: "f ÷ aspect, where f = 1 ÷ tan(fov ÷ 2). It squeezes x so the frustum's left and right sides end up at x = ±w." },
+    { id: "yscale", label: "y scale", cells: (r, c) => r === 1 && c === 1, note: "f = 1 ÷ tan(fov ÷ 2). A narrower field of view gives a bigger f, which magnifies everything, like zooming in." },
+    { id: "depth", label: "Depth", cells: (r, c) => r === 2 && c >= 2, note: "These two numbers remap depth so that, after dividing by w, the near plane lands on −1 and the far plane on +1." },
+    { id: "w", label: "w = −z", cells: (r, c) => r === 3 && c === 2, note: "The −1 copies the distance in front of the camera (−z) into w. Dividing by w later is what makes far things smaller." },
+    { id: "zero", label: "Zeros", cells: () => true, note: "Zeros: x and y are only scaled, never mixed with other coordinates, and w no longer gets the 1 it had before." },
+  ],
+  vertexShader: [
+    { id: "mvp", label: "P · V · M", cells: () => true, note: "Model, View and Projection multiplied into one matrix. The vertex shader applies it to every vertex of the object in one step." },
+  ],
+};
+
+const MATRIX_TITLES = {
+  model: (name: string) => `Model matrix M · ${name}`,
+  view: () => "View matrix V · shared by every object",
+  projection: () => "Projection matrix P · shared by every object",
+  vertexShader: (name: string) => `P · V · M · ${name}`,
+} as const;
+
+const FORMULAS = {
+  model: "M = T · R · S (scale first, then rotate, then translate)",
+  view: "V = R · T(−camera position): move the camera to the origin, then turn it",
+  projection: "Starts from a depth flip (camera space looks down −z, clip space down +z) and blends into P",
+  vertexShader: "gl_Position = P · V · M · position",
+} as const;
+
+/** The live 4×4 grid for stages 1 to 4, or null at other stages. */
+export const matrixInspectorViewModel = (trace: Trace, state: JourneyState): MatrixInspectorVM | null => {
+  const id = stageId(state);
+  if (id !== "model" && id !== "view" && id !== "projection" && id !== "vertexShader") return null;
+  const { scene } = trace;
+  const obj = inspectedObject(scene, state);
+  const objMatrices = trace.objects.find((m) => m.objectId === obj.id)!;
+  const matrix: Mat4 = {
+    model: () => modelMatrixAt(obj.transform, state.scrub),
+    view: () => viewMatrixAt(scene.camera, state.scrub),
+    projection: () => projectionMatrixAt(scene.camera, state.scrub),
+    vertexShader: () => objMatrices.mvp,
+  }[id]();
+
+  const defs = GROUPS[id];
+  const groupOf = (r: number, c: number) => defs.find((g) => g.cells(r, c))!.id;
+  const cells: MatrixCellVM[] = [];
+  for (let r = 0; r < 4; r++)
+    for (let c = 0; c < 4; c++) {
+      const group = groupOf(r, c);
+      cells.push({ value: num(at(matrix, r, c)), group, highlighted: group === state.hoveredMatrixGroup });
+    }
+  const hovered = defs.find((g) => g.id === state.hoveredMatrixGroup);
+
+  let status = "final";
+  if (isTransitionStage(id) && state.scrub < 1) {
+    const phases = transitionPhases[id];
+    status = `at ${Math.round(state.scrub * 100)}%: ${phases[activePhase(phases, state.scrub)].name.toLowerCase()}`;
+  }
+
+  // Multiply the followed vertex by this matrix, so the learner sees the matrix at work.
+  let product: MatrixInspectorVM["product"] = null;
+  const f = state.followed;
+  const shared = id === "view" || id === "projection";
+  if (f && (shared || f.objectId === obj.id)) {
+    const v = trace.vertices[f.objectId]?.[f.index];
+    if (v) {
+      const input: Vec4 = id === "view" ? toPoint4(v.world) : id === "projection" ? toPoint4(v.eye) : toPoint4(v.model);
+      product = { input: vecText(input), output: vecText(transform(matrix, input)) };
+    }
+  }
+
+  let objectControls: MatrixInspectorVM["objectControls"] = null;
+  if (id === "model") {
+    const t = obj.transform;
+    const lim = OBJECT_LIMITS;
+    objectControls = {
+      objectId: obj.id,
+      name: obj.name,
+      changed: obj.id in state.objectTransforms,
+      sliders: [
+        { key: "position.0", label: "Move x", value: t.position[0], ...lim.position, step: 0.1, display: num(t.position[0], 1) },
+        { key: "position.1", label: "Move y", value: t.position[1], ...lim.position, step: 0.1, display: num(t.position[1], 1) },
+        { key: "position.2", label: "Move z", value: t.position[2], ...lim.position, step: 0.1, display: num(t.position[2], 1) },
+        { key: "rotationDeg.1", label: "Turn (y)", value: t.rotationDeg[1], ...lim.rotationDeg, step: 1, display: `${num(t.rotationDeg[1], 0)}°` },
+        { key: "scale", label: "Scale", value: t.scale[0], ...lim.scale, step: 0.05, display: num(t.scale[0], 2) },
+      ],
+    };
+  }
+
+  return {
+    title: MATRIX_TITLES[id](obj.name),
+    status,
+    formula: FORMULAS[id],
+    cells,
+    groups: defs.filter((g) => g.id !== "zero" || cells.some((c) => c.group === "zero")).map((g) => ({ id: g.id, label: g.label, hovered: g.id === state.hoveredMatrixGroup })),
+    note: hovered?.note ?? "Hover a coloured group of cells to see what it does.",
+    product,
+    objectControls,
+  };
+};
+
+// ---------------------------------------------------------------- followed vertex
+
+export type RowState = "done" | "current" | "future";
+
+export interface FollowedVertexVM {
+  readonly title: string;
+  readonly rows: readonly { readonly space: string; readonly value: string; readonly state: RowState }[];
+  /** Plain sentences about what happens to this vertex. */
+  readonly notes: readonly string[];
+}
+
+/** Which row of the followed-vertex table the current stage produces. */
+const CURRENT_ROW: Record<(typeof STAGES)[number]["id"], number> = {
+  scene: 0, model: 1, view: 2, projection: 3, vertexShader: 3, assembly: 3, clipping: 3,
+  divide: 4, viewport: 5, rasterize: 5, fragment: 5, final: 5,
+};
+
+/** The pinned vertex in every space, with the current stage's value live as the scrub moves. */
+export const followedVertexViewModel = (trace: Trace, state: JourneyState): FollowedVertexVM | null => {
+  const f = state.followed;
+  if (!f) return null;
+  const journey = followVertex(trace, f.objectId, f.index);
+  const obj = trace.scene.objects.find((o) => o.id === f.objectId);
+  if (!journey || !obj) return null;
+  const v = journey.vertex;
+  const id = stageId(state);
+  const current = CURRENT_ROW[id];
+  const t = state.scrub;
+
+  const world = id === "model" ? transformPoint(modelMatrixAt(obj.transform, t), v.model) : v.world;
+  const eye = id === "view" ? transformPoint(viewMatrixAt(trace.scene.camera, t), v.world) : v.eye;
+  const clip = id === "projection" ? transform(projectionMatrixAt(trace.scene.camera, t), toPoint4(v.eye)) : v.clip;
+  const values = [
+    vecText([...v.model, 1]),
+    vecText([...world, 1]),
+    vecText([...eye, 1]),
+    vecText(clip),
+    journey.ndc ? vecText(journey.ndc) : "behind the camera",
+    journey.screen ? `pixel (${Math.floor(journey.screen[0])}, ${Math.floor(journey.screen[1])}), depth ${num(journey.screen[2])}` : "not on screen",
+  ];
+  const spaces = ["Model", "World", "Camera", "Clip", "NDC", "Screen"];
+
+  const notes: string[] = [];
+  if (current >= 3) {
+    notes.push(insideClipVolume(v.clip) ? "Inside the view volume: −w ≤ x, y, z ≤ w." : "Outside the view volume, so the triangles using it get clipped.");
+  }
+  if (state.stageIndex >= 5) {
+    const tris = journey.triangles;
+    const culled = tris.filter((tr) => tr.culled).length;
+    notes.push(`Used by ${tris.length} triangle${tris.length === 1 ? "" : "s"}${culled ? `, ${culled} culled for facing away` : ""}.`);
+  }
+  if (current === 3 && v.clip[3] !== 1) notes.push(`w = ${num(clip[3])}: how far in front of the camera it is.`);
+
+  return {
+    title: `${obj.name}, vertex ${f.index}`,
+    rows: spaces.map((space, i) => ({
+      space,
+      value: i <= current ? values[i] : "…",
+      state: i < current ? "done" : i === current ? "current" : "future",
+    })),
+    notes,
+  };
+};
+
+/** The followed vertex where the world view draws it (display space), or null. */
+export const followedDisplayPosition = (scene: Scene, state: JourneyState, space: DisplaySpace): Vec3 | null => {
+  const f = state.followed;
+  const obj = f && scene.objects.find((o) => o.id === f.objectId);
+  const p = obj?.mesh.positions[f!.index];
+  return p ? transformPoint(space.object(obj!), p) : null;
+};
