@@ -89,10 +89,15 @@ describe("world view during the transformations", () => {
     const clip = worldViewModel(defaultScene, j.getState(), trace);
     expect(clip.overlay!.triangles).toHaveLength(dc.screenTriangles.end - dc.screenTriangles.start);
     expect(clip.overlay!.dots.length).toBeGreaterThan(0);
+    // From clipping on, culled triangles are gone: only the front-facing ones' edges are drawn.
+    expect(clip.objects[0].style).toBe("none");
+    expect(clip.overlay!.edges).toHaveLength(3 * asm.overlay!.triangles.length);
     // Every clipped triangle lies inside the (scaled) box.
     for (const t of clip.overlay!.triangles) for (const p of t.points) p.forEach((c) => expect(Math.abs(c)).toBeLessThanOrEqual(NDC_DISPLAY_SCALE + 1e-6));
     j.goToStage(stageIndexOf("rasterize"));
-    expect(worldViewModel(defaultScene, j.getState(), trace).objects[0].style).toBe("none");
+    const raster = worldViewModel(defaultScene, j.getState(), trace);
+    expect(raster.objects[0].style).toBe("none");
+    expect(raster.overlay!.edges).toHaveLength(3 * (dc.screenTriangles.end - dc.screenTriangles.start));
   });
 
   it("shows only the draw call's mesh, in model space, at the Draw call stage", () => {

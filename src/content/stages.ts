@@ -63,7 +63,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "Triangles outside the view are thrown away; ones crossing its edge are cut.",
     body: [
       "Clipping happens before dividing by w, because points behind the camera would flip over. Cutting a triangle creates new vertices exactly on the edge of the view.",
-      "In the world view, the filled triangles are what is left inside the box, the yellow dots are the new vertices, and the bare edges sticking out of the box are the parts that were cut away.",
+      "In the world view, the culled triangles are gone. The filled triangles are what is left inside the box, the yellow dots are the new vertices, and the edges sticking out of the box are the parts that were cut away.",
     ],
   },
   divide: {
@@ -83,7 +83,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "Each triangle is turned into the pixels it covers: fragments.",
     body: [
       "A pixel belongs to a triangle when its centre is inside it. For every covered pixel, the rasterizer also works out how close it is to each corner (barycentric weights).",
-      "In the world view, the covered pixels light up on the grid, under the faded triangles. Earlier draw calls' pixels are dimmed.",
+      "In the world view, the covered pixels light up on the grid under the triangles' wireframe. Earlier draw calls' pixels are dimmed.",
     ],
   },
   fragment: {

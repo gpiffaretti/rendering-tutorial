@@ -21,6 +21,10 @@ export class SceneGraph {
     new THREE.BufferGeometry(),
     new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true }),
   );
+  private readonly overlayEdges = new THREE.LineSegments(
+    new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: 0xe6e8ef, transparent: true, opacity: 0.7, depthTest: false }),
+  );
   private readonly overlayDots = new THREE.Points(
     new THREE.BufferGeometry(),
     new THREE.PointsMaterial({ color: 0xf5b942, size: 9, sizeAttenuation: false, depthTest: false }),
@@ -85,12 +89,13 @@ export class SceneGraph {
       this.outlines.set(o.id, outline);
     }
 
-    for (const o of [this.overlayMesh, this.overlayDots]) {
+    for (const o of [this.overlayMesh, this.overlayEdges, this.overlayDots]) {
       o.frustumCulled = false;
       o.renderOrder = 5;
       this.scene.add(o);
     }
     this.overlayDots.renderOrder = 11;
+    this.overlayEdges.renderOrder = 10;
     for (const o of [this.screenGrid, this.screenPixels]) {
       o.frustumCulled = false;
       o.layers.set(HELPER_LAYER);
@@ -161,6 +166,7 @@ export class SceneGraph {
     const ov = vm.overlay;
     this.overlayMesh.visible = !!ov && ov.triangles.length > 0;
     this.overlayDots.visible = !!ov && ov.dots.length > 0;
+    this.overlayEdges.visible = !!ov && ov.edges.length > 0;
     if (ov) {
       const g = this.overlayMesh.geometry;
       g.setAttribute("position", new THREE.Float32BufferAttribute(ov.triangles.flatMap((t) => t.points.flat()), 3));
@@ -169,6 +175,7 @@ export class SceneGraph {
       mat.opacity = ov.opacity;
       mat.depthWrite = ov.opacity >= 1;
       this.overlayDots.geometry.setAttribute("position", new THREE.Float32BufferAttribute(ov.dots.flat(), 3));
+      this.overlayEdges.geometry.setAttribute("position", new THREE.Float32BufferAttribute(ov.edges.flatMap(([a, b]) => [...a, ...b]), 3));
     }
     this.gizmo.visible = vm.showCamera;
     this.frustumLines.visible = vm.showFrustum;

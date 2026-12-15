@@ -80,7 +80,12 @@ export interface DrawCallOverlayVM {
   readonly opacity: number;
   /** Vertices to mark, such as the new ones clipping makes on the edge of the view. */
   readonly dots: readonly Vec3[];
+  /** Triangle edges to draw on top: only the triangles still in the pipeline at this stage. */
+  readonly edges: readonly (readonly [Vec3, Vec3])[];
 }
+
+const triangleEdges = (tris: readonly (readonly [Vec3, Vec3, Vec3])[]): [Vec3, Vec3][] =>
+  tris.flatMap(([a, b, c]): [Vec3, Vec3][] => [[a, b], [b, c], [c, a]]);
 
 export interface ScreenGridVM {
   readonly width: number;
@@ -132,7 +137,8 @@ const drawCallOverlay = (trace: Trace, state: JourneyState, k: Vec3, toDisplay: 
         points: t.vertices.map((i) => toDisplay(vs[i].model)) as unknown as OverlayTriangle["points"],
         colors: t.vertices.map((i) => vs[i].varyings.color) as unknown as OverlayTriangle["colors"],
       }));
-    return { triangles, opacity: 0.55, dots: [] };
+    // Every edge, culled triangles included: this is the stage that drops them.
+    return { triangles, opacity: 0.55, dots: [], edges: [] };
   }
   if (id === "clipping" || CLIPPED_STAGES.has(id)) {
     const triangles = slice(trace.screenTriangles, dc.screenTriangles).map(
@@ -145,9 +151,20 @@ const drawCallOverlay = (trace: Trace, state: JourneyState, k: Vec3, toDisplay: 
       id === "clipping"
         ? slice(trace.clipped, dc.clipped).flatMap((c) => c.polygon.filter((v) => v.origin.kind === "intersection").map(ndc))
         : [];
-    // On the pixel grid the pixels are the point: the triangles fade (rasterization) or go (fragments).
+    if (id === "clipping") {
+      // The surviving (front-facing) triangles as they were before the cut, so the parts cut
+      // away show as edges outside the box. Culled triangles are gone for good.
+      const vs = trace.vertices[dc.objectId];
+      const before = slice(trace.triangles, dc.triangles)
+        .filter((t) => !t.culled && t.vertices.every((i) => vs[i].clip[3] > 1e-6))
+        .map((t) => t.vertices.map((i) => toDisplay(vs[i].model)) as unknown as [Vec3, Vec3, Vec3]);
+      return { triangles, opacity: 0.8, dots, edges: triangleEdges(before) };
+    }
+    // On the pixel grid the pixels are the point: from rasterization on, the triangles are only
+    // a wireframe over them (as in the stage view), and the fragment stage shows just the pixels.
     if (id === "fragment") return null;
-    return { triangles, opacity: id === "clipping" ? 0.8 : id === "rasterize" ? 0.3 : 1, dots };
+    const edges = triangleEdges(triangles.map((t) => t.points));
+    return id === "rasterize" ? { triangles: [], opacity: 1, dots, edges } : { triangles, opacity: 1, dots, edges };
   }
   return null;
 };
@@ -179,7 +196,8 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
   const style = (o: SceneObject): WorldObjectVM["style"] => {
     if (o.id !== drawing) return "solid";
     if (POINT_STAGES.has(stageId)) return "points";
-    if (stageId === "assembly" || stageId === "clipping") return "wire";
+    if (stageId === "assembly") return "wire";
+    if (stageId === "clipping") return trace ? "none" : "wire";
     if (CLIPPED_STAGES.has(stageId)) return trace ? "none" : "solid";
     return "solid";
   };
