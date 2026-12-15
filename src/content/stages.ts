@@ -70,6 +70,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "Dividing by w makes far things smaller.",
     body: [
       "x, y and z are divided by w, the distance ahead. Everything visible now fits in a cube from −1 to 1: normalized device coordinates (NDC).",
+      "You have already seen this happen: the world view has shown everything after this division since stage 4, because clip space has four numbers per point and can't be drawn directly. So the picture doesn't change here. This is where the division really happens, after clipping (stage 7): it has to wait, because a point behind the camera has a negative w, and dividing by it would flip the point to the wrong side.",
     ],
   },
   viewport: {
