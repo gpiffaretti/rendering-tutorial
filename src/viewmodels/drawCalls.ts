@@ -29,6 +29,9 @@ export type DrawCallStatus = "done" | "current" | "waiting";
 export interface DrawCallQueueVM {
   /** For example "Draw call 2 of 4: Pyramid". */
   readonly title: string;
+  /** The frame-level steps around the draw calls: the scene before, the finished frame after. */
+  readonly scene: { readonly current: boolean };
+  readonly final: { readonly current: boolean };
   readonly items: readonly { readonly index: number; readonly name: string; readonly status: DrawCallStatus }[];
   /** The framebuffer so far, as 8-bit RGBA (row 0 at the top). */
   readonly frame: { readonly width: number; readonly height: number; readonly rgba: readonly number[]; readonly label: string };
@@ -65,6 +68,8 @@ export const drawCallQueueViewModel = (trace: Trace, state: JourneyState): DrawC
 
   return {
     title: loop ? `Draw call ${dc.index + 1} of ${n}: ${name(dc.index)}` : id === "final" ? `All ${n} draw calls done` : `${n} draw calls to come, one per object`,
+    scene: { current: id === "scene" },
+    final: { current: id === "final" },
     items: trace.drawCalls.map((d) => ({ index: d.index, name: name(d.index), status: status(d.index) })),
     frame: { width: fb.width, height: fb.height, rgba: toRgba(fb.color), label },
     skip: loop ? (dc.index < n - 1 ? `Skip to draw call ${dc.index + 2}` : "Skip to the final frame") : null,

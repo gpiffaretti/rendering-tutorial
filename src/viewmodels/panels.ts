@@ -15,15 +15,19 @@ export interface TimelineVM {
   readonly label: string;
 }
 
+/**
+ * The pipeline stages of one draw call (stages 1 to 11). The scene and the final frame sit a
+ * level above, beside the draw calls, so they are not listed here.
+ */
 export const timelineViewModel = (state: JourneyState, scene?: Scene): TimelineVM => ({
   chapters: CHAPTERS.map((title, chapter) => ({
     title,
     stages: STAGES.flatMap((s, index) =>
-      s.chapter === chapter
+      s.chapter === chapter && s.inDrawCall
         ? [{ index, title: s.title, current: index === state.stageIndex, done: index < state.stageIndex, inDrawCall: s.inDrawCall }]
         : [],
     ),
-  })),
+  })).filter((c) => c.stages.length > 0),
   canBack: state.stageIndex > 0,
   canNext: state.stageIndex < STAGES.length - 1,
   label:

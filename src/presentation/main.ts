@@ -2,24 +2,15 @@ import "./styles.css";
 import { cameraWorldMatrix, defaultScene, projectionMatrix, runPipeline, viewMatrix, type Trace } from "../core";
 import { createJourney } from "../journey";
 import {
-  cameraControlsViewModel,
-  debugDumpViewModel,
   drawCallQueueViewModel,
   explanationViewModel,
-  followedVertexViewModel,
-  matrixInspectorViewModel,
   scrubViewModel,
   stagePictureViewModel,
   timelineViewModel,
-  vertexTableViewModel,
   worldViewModel,
 } from "../viewmodels";
-import { createCameraControls } from "./panels/cameraControls";
-import { renderDebugDump } from "./panels/debugDump";
 import { createDrawCallQueue } from "./panels/drawCallQueue";
-import { renderExplanation, renderVertexTable } from "./panels/explanation";
-import { renderFollowedVertex } from "./panels/followedVertex";
-import { createMatrixInspector } from "./panels/matrixInspector";
+import { renderExplanation } from "./panels/explanation";
 import { createScrubBar } from "./panels/scrubBar";
 import { bindStepper, renderTimeline, updateStepper } from "./panels/timeline";
 import { StageCanvas } from "./stage/stageCanvas";
@@ -39,9 +30,7 @@ const worldView = new WorldView($("world-view"), graph, (hit) =>
 );
 const preview = new CameraPreview($("gpu-preview"), graph, defaultScene.camera.aspect);
 const stageCanvas = new StageCanvas($("stage-picture"));
-const updateCameraControls = createCameraControls($("camera-controls"), journey);
 const updateScrubBar = createScrubBar($("scrub-bar"), journey);
-const updateMatrixInspector = createMatrixInspector($("inspector"), journey);
 const updateDrawCalls = createDrawCallQueue($("draw-calls"), journey);
 const [back, next, label] = [$<HTMLButtonElement>("back"), $<HTMLButtonElement>("next"), $("stage-label")];
 bindStepper(back, next, journey);
@@ -71,9 +60,6 @@ const whenChanged = <T>(render: (vm: T) => void) => {
 };
 const showTimeline = whenChanged((vm: ReturnType<typeof timelineViewModel>) => renderTimeline($("timeline"), vm, journey));
 const showExplanation = whenChanged((vm: ReturnType<typeof explanationViewModel>) => renderExplanation($("explanation"), vm));
-const showVertexTable = whenChanged((vm: ReturnType<typeof vertexTableViewModel>) => renderVertexTable($("inspector"), vm));
-const showFollowed = whenChanged((vm: ReturnType<typeof followedVertexViewModel>) => renderFollowedVertex($("followed"), vm, journey));
-let debugKey: unknown[] = [];
 
 const render = () => {
   const state = journey.getState();
@@ -90,18 +76,8 @@ const render = () => {
   showTimeline(timeline);
   updateStepper(back, next, label, timeline);
   showExplanation(explanationViewModel(state, scene));
-  // Stages 1 to 4 show the live matrix; the others keep the vertex list.
-  if (updateMatrixInspector(matrixInspectorViewModel(t, state))) showVertexTable.reset();
-  else showVertexTable(vertexTableViewModel(scene, state));
-  showFollowed(followedVertexViewModel(t, state));
-  updateCameraControls(cameraControlsViewModel(state));
   updateScrubBar(scrubViewModel(state));
 
-  const dk = [t, state.selectedObjectId];
-  if (dk.some((k, i) => k !== debugKey[i])) {
-    debugKey = dk;
-    renderDebugDump($("debug-dump"), debugDumpViewModel(t, state));
-  }
   updateDrawCalls(drawCallQueueViewModel(t, state));
   const picture = stagePictureViewModel(t, state);
   stageCanvas.update(picture);

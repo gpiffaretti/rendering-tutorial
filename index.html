@@ -9,12 +9,17 @@
   <body>
     <div id="app">
       <header class="topbar">
-        <div class="brand">From 3D scene to 2D frame</div>
-        <nav id="timeline" class="timeline" aria-label="Stages"></nav>
-        <div class="stepper">
-          <button id="back" type="button">← Back</button>
-          <span id="stage-label" class="stage-label"></span>
-          <button id="next" type="button">Next →</button>
+        <div class="frame-row">
+          <div class="brand">From 3D scene to 2D frame</div>
+          <nav id="draw-calls" class="draw-calls" aria-label="Draw calls"></nav>
+        </div>
+        <div class="steps-row">
+          <nav id="timeline" class="timeline" aria-label="Pipeline stages"></nav>
+          <div class="stepper">
+            <button id="back" type="button">← Back</button>
+            <span id="stage-label" class="stage-label"></span>
+            <button id="next" type="button">Next →</button>
+          </div>
         </div>
       </header>
       <main class="views">
@@ -22,27 +27,19 @@
           <div class="panel-title">World view <span id="world-space" class="space-tag"></span> <span class="hint">drag to orbit · scroll to zoom · click a corner to follow it</span></div>
           <div id="world-view" class="canvas-host"></div>
         </section>
-        <section class="panel stage-panel">
-          <div class="panel-title">Stage view <span class="hint">what this stage produces</span></div>
-          <div id="draw-calls" class="draw-calls"></div>
-          <div class="canvas-host stage-host">
-            <div id="stage-picture" class="stage-picture"></div>
-            <div id="gpu-preview" class="gpu-preview" hidden></div>
-          </div>
-          <div id="stage-note" class="stage-note"></div>
-          <div id="scrub-bar" class="scrub-bar" hidden></div>
-          <details class="debug-dump">
-            <summary>Debug: CPU pipeline trace</summary>
-            <div id="debug-dump"></div>
-          </details>
-        </section>
+        <div class="right-column">
+          <section class="panel stage-panel">
+            <div class="panel-title">Stage view <span class="hint">what this stage produces</span></div>
+            <div class="canvas-host stage-host">
+              <div id="stage-picture" class="stage-picture"></div>
+              <div id="gpu-preview" class="gpu-preview" hidden></div>
+            </div>
+            <div id="stage-note" class="stage-note"></div>
+            <div id="scrub-bar" class="scrub-bar" hidden></div>
+          </section>
+          <section id="explanation" class="panel explanation"></section>
+        </div>
       </main>
-      <footer class="bottom">
-        <section id="explanation" class="panel explanation"></section>
-        <section id="inspector" class="panel inspector"></section>
-        <section id="followed" class="panel followed"></section>
-        <section id="camera-controls" class="panel camera-controls"></section>
-      </footer>
     </div>
     <script type="module" src="/src/presentation/main.ts"></script>
   </body>

@@ -12,9 +12,11 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-#app { display: grid; grid-template-rows: auto 1fr minmax(260px, 37vh); height: 100vh; gap: 8px; padding: 8px; }
+#app { display: grid; grid-template-rows: auto 1fr; height: 100vh; gap: 8px; padding: 8px; }
 
-.topbar { display: flex; align-items: center; gap: 16px; }
+.topbar { display: flex; flex-direction: column; gap: 6px; }
+.frame-row, .steps-row { display: flex; align-items: center; gap: 16px; }
+.steps-row { padding: 6px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
 .brand { font-weight: 600; white-space: nowrap; }
 .timeline { display: flex; gap: 12px; flex: 1; overflow-x: auto; }
 .chapter { display: flex; flex-direction: column; gap: 4px; }
@@ -128,18 +130,23 @@ button.small { font-size: 11px; padding: 3px 8px; }
 .follow-table tr.future td { color: var(--muted); }
 .follow-note { font-size: 12px; margin: 6px 0 0; color: var(--text); }
 
-/* Draw calls: the CPU's draw loop and the frame filling in */
+/* Layout: world view on the left, full height; stage view and explanation stacked on the right */
+.views { grid-template-columns: 1.15fr 1fr; }
+.world-panel { min-height: 0; }
+.right-column { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.right-column .stage-panel { flex: 3 1 0; }
+.right-column .explanation { flex: 2 1 0; overflow: auto; }
+
+/* Draw calls: the frame-level steps above the pipeline stages */
 .stage-dot.loop { border-bottom: 2px solid rgba(79, 140, 255, 0.55); }
 .stage-dot.current.loop { border-bottom-color: #1a1a1a; }
-.draw-calls { display: flex; align-items: center; gap: 12px; padding: 6px 12px; border-bottom: 1px solid var(--border); }
-.drawcall-queue { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.drawcall-title { font-size: 12px; font-weight: 600; color: var(--accent); }
-.drawcall-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.drawcall-chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; color: var(--muted); }
+.draw-calls { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+.drawcall-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.drawcall-chip { font-size: 13px; padding: 5px 12px; border-radius: 999px; color: var(--muted); white-space: nowrap; }
 .drawcall-chip.done { border-color: var(--done); color: var(--text); }
 .drawcall-chip.current { background: var(--accent); border-color: var(--accent); color: #1a1a1a; font-weight: 600; }
-.drawcall-skip { align-self: flex-start; }
+.drawcall-arrow { color: var(--muted); }
 .drawcall-skip[hidden] { display: none; }
-.drawcall-figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.drawcall-frame { width: 96px; height: 72px; image-rendering: pixelated; border: 1px solid var(--border); }
-.drawcall-frame-label { font-size: 10px; color: var(--muted); max-width: 140px; text-align: center; }
+.drawcall-figure { margin: 0 0 0 auto; display: flex; align-items: center; gap: 8px; }
+.drawcall-frame { width: 64px; height: 48px; image-rendering: pixelated; border: 1px solid var(--border); }
+.drawcall-frame-label { font-size: 11px; color: var(--muted); max-width: 130px; }

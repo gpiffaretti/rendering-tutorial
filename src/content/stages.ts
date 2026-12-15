@@ -26,7 +26,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     body: [
       "Every vertex of the object is multiplied by its Model matrix, which scales, rotates and then moves it. Afterwards it is in world space, the coordinates every object shares.",
       "In reality this happens inside the vertex shader, together with View and Projection (stage 5), and the world-space positions are never stored. We pull the three matrices apart here so you can watch each one.",
-      "Drag the progress slider to watch the three steps one at a time, and hover the matrix to see which numbers do what. Try the sliders to change the object.",
+      "Drag the progress slider to watch the three steps one at a time.",
     ],
   },
   view: {
@@ -40,7 +40,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "The Projection matrix turns the camera's view pyramid into clip space.",
     body: [
       "Points get a fourth number, w, which holds how far in front of the camera they are. A point is inside the view when x, y and z all lie between −w and w.",
-      "Watch the followed vertex: its w grows from 1 to its distance from the camera. Dividing by w (stage 8) is what turns the frustum into a box and makes far things small.",
+      "In the x-against-w picture, watch the orange vertex: its w grows from 1 to its distance from the camera. Dividing by w (stage 8) is what turns the frustum into a box and makes far things small.",
     ],
   },
   vertexShader: {
