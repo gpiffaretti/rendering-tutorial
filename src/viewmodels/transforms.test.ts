@@ -3,6 +3,7 @@ import { at, defaultScene, modelMatrix, multiply, runPipeline, STAGES, stageInde
 import { createJourney } from "../journey";
 import { stagePictureViewModel } from "./stagePicture";
 import { followedVertexViewModel, matrixInspectorViewModel, NDC_DISPLAY_SCALE, num, scrubViewModel, vecText } from "./transforms";
+import { slice } from "./drawCalls";
 import { REJECTED, worldViewModel } from "./world";
 
 /** The journey at a stage of the pyramid's draw call (the second one), with the pyramid's tip followed. */
@@ -92,8 +93,20 @@ describe("world view during the transformations", () => {
     // From clipping on, culled triangles are gone: only the front-facing ones' edges are drawn.
     expect(clip.objects[0].style).toBe("none");
     expect(clip.overlay!.edges).toHaveLength(3 * asm.overlay!.triangles.length);
-    // Every clipped triangle lies inside the (scaled) box.
-    for (const t of clip.overlay!.triangles) for (const p of t.points) p.forEach((c) => expect(Math.abs(c)).toBeLessThanOrEqual(NDC_DISPLAY_SCALE + 1e-6));
+    // Clipping happens in clip space, drawn without dividing by w: every clipped triangle lies
+    // inside the 45° pyramid, |x| ≤ w and |y| ≤ w.
+    for (const t of slice(trace.screenTriangles, dc.screenTriangles))
+      for (const v of t.vertices) for (const i of [0, 1]) expect(Math.abs(v.clip[i])).toBeLessThanOrEqual(v.clip[3] + 1e-6);
+    for (const [ti, t] of clip.overlay!.triangles.entries())
+      t.points.forEach((p, vi) => {
+        const c = slice(trace.screenTriangles, dc.screenTriangles)[ti].vertices[vi].clip;
+        expect(p[0]).toBeCloseTo(c[0], 9);
+        expect(p[2]).toBeCloseTo(-c[2], 9);
+      });
+    // After the divide, they sit inside the −1..1 box.
+    j.goToStage(stageIndexOf("viewport"));
+    j.setScrub(0);
+    for (const t of worldViewModel(defaultScene, j.getState(), trace).overlay!.triangles) for (const p of t.points) p.forEach((c) => expect(Math.abs(c)).toBeLessThanOrEqual(NDC_DISPLAY_SCALE + 1e-6));
     j.goToStage(stageIndexOf("rasterize"));
     const raster = worldViewModel(defaultScene, j.getState(), trace);
     expect(raster.objects[0].style).toBe("none");
@@ -109,10 +122,11 @@ describe("world view during the transformations", () => {
     expect(vm.followed).toEqual(pyramid.mesh.positions[2]);
   });
 
-  it("squashes the frustum into the −1..1 box during the Projection stage", () => {
+  it("stretches the frustum into the 45° clip-space pyramid at Projection, and divides it into the box at step 8", () => {
     const k = NDC_DISPLAY_SCALE;
+    const cam = defaultScene.camera;
     const start = worldViewModel(defaultScene, setup("projection", 0).getState());
-    const v = viewMatrix(defaultScene.camera);
+    const v = viewMatrix(cam);
     const cube = defaultScene.objects[0];
     // At the start it is plain camera space.
     expect(start.objects[0].modelMatrix.map((x) => +x.toFixed(9))).toEqual(
@@ -120,14 +134,27 @@ describe("world view during the transformations", () => {
     );
     const end = worldViewModel(defaultScene, setup("projection", 1).getState());
     expect(end.showCamera).toBe(false);
-    // The dashed target box shows while the frustum squashes, and goes once it has.
     expect(end.clipBoxEdges).toHaveLength(0);
-    expect(worldViewModel(defaultScene, setup("projection", 0.5).getState()).clipBoxEdges).toHaveLength(12);
-    // Every frustum corner lands on a corner of the (scaled) box.
-    for (const [a, b] of end.frustumEdges) for (const p of [a, b]) p.forEach((c) => expect(Math.abs(c)).toBeCloseTo(k, 6));
-    // The followed vertex sits at its NDC position, depth flipped back to point away from the viewer.
-    const ndc = trace.vertices.pyramid[2].clip;
-    end.followed!.forEach((c, i) => expect(c).toBeCloseTo((ndc[i] / ndc[3]) * k * (i === 2 ? -1 : 1), 6));
+    // Clip space drawn as x, y, z: the far plane's corners sit at (±far, ±far, −far) (depth flipped back).
+    const farCorners = end.frustumEdges.flat().filter((p) => p[2] < -cam.far + 1e-6);
+    expect(farCorners.length).toBeGreaterThan(0);
+    for (const p of farCorners) {
+      expect(Math.abs(p[0])).toBeCloseTo(cam.far, 6);
+      expect(Math.abs(p[1])).toBeCloseTo(cam.far, 6);
+    }
+    // The pyramid keeps its tip: four edges run to it.
+    expect(end.frustumEdges).toHaveLength(16);
+    // The followed vertex sits at its clip-space x, y, z, nothing divided.
+    const c = trace.vertices.pyramid[2].clip;
+    end.followed!.forEach((x, i) => expect(x).toBeCloseTo(c[i] * (i === 2 ? -1 : 1), 6));
+
+    // Step 8: the dashed box shows while the pyramid squashes into it; then everything is in NDC.
+    expect(worldViewModel(defaultScene, setup("divide", 0.3).getState()).clipBoxEdges).toHaveLength(12);
+    const divided = worldViewModel(defaultScene, setup("divide", 1).getState());
+    expect(divided.clipBoxEdges).toHaveLength(0);
+    expect(divided.focus).toBe(1);
+    for (const [a, b] of divided.frustumEdges) for (const p of [a, b]) p.forEach((x) => expect(Math.abs(x)).toBeCloseTo(k, 6));
+    divided.followed!.forEach((x, i) => expect(x).toBeCloseTo((c[i] / c[3]) * k * (i === 2 ? -1 : 1), 6));
   });
 
   it("turns the box into the pixel grid during the viewport stage", () => {

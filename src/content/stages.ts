@@ -38,11 +38,11 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     ],
   },
   projection: {
-    summary: "The Projection matrix fits the camera's frustum into a box of unit size: −1 to 1 on every axis.",
+    summary: "The Projection matrix gets the frustum ready to fit into a box of unit size: −1 to 1 on every axis.",
     body: [
-      "The frustum is the slice of the world the camera can see: a pyramid with its tip cut off, narrow at the near plane and wide at the far plane. The Projection matrix reshapes it into a simple box, the same for every camera: the near plane lands on one face, the far plane on the opposite one, and the sides become straight walls. Anything inside the frustum ends up inside the box.",
-      "To make a pyramid into a box, the far end has to shrink more than the near end. A matrix can't divide, so it gives each point a fourth number, w, its distance in front of the camera, and the GPU divides by w later (stage 8). That division is what shrinks far things, and why a point counts as inside when x, y and z all lie between −w and w.",
-      "Play it in the world view: first the frustum squashes into the box and the mesh squashes with it, then the view zooms in on the box, which is drawn at its true size, 2 units across. Depth bunches up towards the far side. In the x-against-w picture, watch the orange vertex's w grow from 1 to its distance from the camera.",
+      "The frustum is the slice of the world the camera can see: a pyramid with its tip cut off, narrow at the near plane and wide at the far plane. The goal is a simple box, the same for every camera, with the near plane on one face and the far plane on the opposite one. Anything inside the frustum should end up inside the box.",
+      "A matrix can only stretch, turn and shift, and turning a pyramid into a box means shrinking the far end more than the near end. So the matrix does the part it can: it stretches x and y so the frustum's sides slope at exactly 45° (x = ±w, y = ±w), remaps depth so the near plane sits at z = −near and the far plane at z = +far, and stores each point's distance ahead in a fourth number, w. The shrinking comes later, when the GPU divides by w (stage 8).",
+      "Play it in the world view, which draws x, y and z as they are and sets w aside: the frustum straightens into a 45° pyramid, still with its tip at the camera, and nothing shrinks with distance yet. In the x-against-w picture, watch the orange vertex's w grow from 1 to its distance from the camera.",
     ],
   },
   vertexShader: {
@@ -62,15 +62,15 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
   clipping: {
     summary: "Triangles outside the view are thrown away; ones crossing its edge are cut.",
     body: [
-      "Clipping happens before dividing by w, because points behind the camera would flip over. Cutting a triangle creates new vertices exactly on the edge of the view.",
-      "In the world view, the culled triangles are gone. The filled triangles are what is left inside the box, the yellow dots are the new vertices, and the edges sticking out of the box are the parts that were cut away.",
+      "Clipping happens in clip space, before dividing by w, because a point behind the camera has a negative w and dividing by it would flip the point to the wrong side. The view's edges are simple here: the pyramid's sides are the planes x = ±w and y = ±w, and its ends are z = ±w. Cutting a triangle creates new vertices exactly on those planes.",
+      "In the world view, the culled triangles are gone. The filled triangles are what is left inside the pyramid, the yellow dots are the new vertices, and the edges sticking out are the parts that were cut away.",
     ],
   },
   divide: {
-    summary: "Dividing by w makes far things smaller.",
+    summary: "Dividing by w squashes the 45° pyramid into the −1..1 box: this is where far things get smaller.",
     body: [
-      "x, y and z are divided by w, the distance ahead. Everything visible now fits in a cube from −1 to 1: normalized device coordinates (NDC).",
-      "You have already seen this happen: the world view has shown everything after this division since stage 4, because clip space has four numbers per point and can't be drawn directly. So the picture doesn't change here. This is where the division really happens, after clipping (stage 7): it has to wait, because a point behind the camera has a negative w, and dividing by it would flip the point to the wrong side.",
+      "x, y and z are divided by w, the distance ahead. Far points have a big w, so they shrink a lot; near points barely change. The pyramid's wide far end comes in to match its narrow near end, and everything visible now fits in a cube from −1 to 1: normalized device coordinates (NDC).",
+      "Play it in the world view: first the pyramid squashes into the dashed box, and the mesh squashes with it, then the view zooms in on the box, which is drawn at its true size, 2 units across. Depth bunches up towards the far side.",
     ],
   },
   viewport: {

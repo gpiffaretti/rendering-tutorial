@@ -145,16 +145,21 @@ const POINT_STAGES = new Set(["drawCall", "model", "view", "projection", "vertex
 const CLIPPED_STAGES = new Set(["divide", "viewport", "rasterize", "depthTest", "fragment"]);
 
 /** What the current draw call's own triangles look like at assembly and after clipping. */
-const drawCallOverlay = (trace: Trace, state: JourneyState, k: Vec3, toDisplay: (p: Vec3) => Vec3): DrawCallOverlayVM | null => {
+const drawCallOverlay = (trace: Trace, state: JourneyState, k: Vec3, divided: number, toDisplay: (p: Vec3) => Vec3): DrawCallOverlayVM | null => {
   const id = STAGES[state.stageIndex].id;
   const dc = currentDrawCall(trace, state);
-  const ndc = (v: { readonly clip: readonly number[] }): Vec3 => [(k[0] * v.clip[0]) / v.clip[3], (k[1] * v.clip[1]) / v.clip[3], (-k[2] * v.clip[2]) / v.clip[3]];
+  // Clip space as drawn: x, y, z over w, with w brought in as far as the divide has gone.
+  const ndc = (v: { readonly clip: readonly number[] }): Vec3 => {
+    const wd = 1 + (v.clip[3] - 1) * divided;
+    return [(k[0] * v.clip[0]) / wd, (k[1] * v.clip[1]) / wd, (-k[2] * v.clip[2]) / wd];
+  };
+  // Nothing is divided before the divide stage, so every triangle can be drawn, even one reaching behind the camera.
+  const drawable = (w: number) => divided === 0 || w > 1e-6;
   if (id === "assembly") {
-    // Front-facing triangles filled; culled ones are left as bare edges. Triangles reaching
-    // behind the camera (w ≤ 0) cannot be drawn after ÷ w until clipping cuts them.
+    // Front-facing triangles filled; culled ones are left as bare edges.
     const vs = trace.vertices[dc.objectId];
     const triangles = slice(trace.triangles, dc.triangles)
-      .filter((t) => !t.culled && t.vertices.every((i) => vs[i].clip[3] > 1e-6))
+      .filter((t) => !t.culled && t.vertices.every((i) => drawable(vs[i].clip[3])))
       .map((t): OverlayTriangle => ({
         points: t.vertices.map((i) => toDisplay(vs[i].model)) as unknown as OverlayTriangle["points"],
         colors: t.vertices.map((i) => vs[i].varyings.color) as unknown as OverlayTriangle["colors"],
@@ -178,7 +183,7 @@ const drawCallOverlay = (trace: Trace, state: JourneyState, k: Vec3, toDisplay: 
       // away show as edges outside the box. Culled triangles are gone for good.
       const vs = trace.vertices[dc.objectId];
       const before = slice(trace.triangles, dc.triangles)
-        .filter((t) => !t.culled && t.vertices.every((i) => vs[i].clip[3] > 1e-6))
+        .filter((t) => !t.culled && t.vertices.every((i) => drawable(vs[i].clip[3])))
         .map((t) => t.vertices.map((i) => toDisplay(vs[i].model)) as unknown as [Vec3, Vec3, Vec3]);
       return { triangles, opacity: 0.8, dots, edges: triangleEdges(before) };
     }
@@ -197,8 +202,11 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
   const drawing = inDrawCall(state) ? drawCallObject(scene, state).id : null;
   const w = (p: Vec3) => transformPoint(space.world, p);
   const c = frustumCorners(scene.camera);
+  // Divided by w, the camera's own position goes off to infinity (w = 0); before that it is the pyramid's tip.
+  const divided = space.divided ?? 0;
+  const drawApex = !space.modelSpace && (!space.projective || divided === 0);
   const f = {
-    apex: space.projective ? ([0, 0, 0] as Vec3) : w(c.apex),
+    apex: drawApex ? w(c.apex) : ([0, 0, 0] as Vec3),
     near: c.near.map(w) as unknown as readonly [Vec3, Vec3, Vec3, Vec3],
     far: c.far.map(w) as unknown as readonly [Vec3, Vec3, Vec3, Vec3],
   };
@@ -206,8 +214,7 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4;
     edges.push([f.near[i], f.near[j]], [f.far[i], f.far[j]], [f.near[i], f.far[i]]);
-    // After the Projection matrix the camera's own position goes off to infinity (w = 0).
-    if (!space.projective) edges.push([f.apex, f.near[i]]);
+    if (drawApex) edges.push([f.apex, f.near[i]]);
   }
   // The −1..1 box the frustum squashes into, at the size the view draws it.
   const k: Vec3 = space.ndcScale ?? [1, 1, 1];
@@ -224,7 +231,7 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
     return "solid";
   };
   const current = drawing === null ? null : scene.objects.find((o) => o.id === drawing)!;
-  const overlay = trace && current ? drawCallOverlay(trace, state, k, (p) => transformPoint(space.object(current), p)) : null;
+  const overlay = trace && current ? drawCallOverlay(trace, state, k, divided, (p) => transformPoint(space.object(current), p)) : null;
   const screen: ScreenGridVM | null =
     space.screen && space.screen > 0
       ? {
@@ -268,7 +275,7 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
     showCamera: !space.modelSpace && !space.projective,
     showFrustum: !space.modelSpace,
     // The dashed box is the target the frustum squashes into; once it has, the frustum is the box.
-    clipBoxEdges: space.projective && !space.squashed ? boxEdges : [],
+    clipBoxEdges: space.projective && divided > 0 && divided < 1 ? boxEdges : [],
     spaceName: finalFrame ? `The finished frame: ${finalFrame.width}×${finalFrame.height} pixels` : space.name,
     finalFrame,
   };

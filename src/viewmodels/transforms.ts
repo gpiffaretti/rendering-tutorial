@@ -11,7 +11,7 @@ import {
   multiply,
   multiplyAll,
   phaseProgress,
-  PROJECTION_PHASES,
+  DIVIDE_PHASES,
   VIEWPORT_PHASES,
   projectionMatrixAt,
   scaling,
@@ -77,8 +77,8 @@ export interface DisplaySpace {
    * at its true size, small next to the scene, so the view closes in as the frustum squashes.
    */
   readonly focus?: number;
-  /** True once the frustum has fully squashed into the −1..1 box. */
-  readonly squashed?: boolean;
+  /** 0..1: how far x, y and z have been divided by w (0 = clip space drawn as is, 1 = NDC). */
+  readonly divided?: number;
 }
 
 /** How thick the depth range is drawn once the box has become the pixel grid. */
@@ -88,6 +88,12 @@ export const SCREEN_DEPTH_THICKNESS = 0.6;
 export const NDC_DISPLAY_SCALE = 1;
 
 /** Stages whose results live in clip space or NDC: from the Projection matrix to the depth test. */
+/**
+ * A matrix with its w row blended from (0, 0, 0, 1) to its own by `d`: at 0 the point keeps
+ * w = 1 (clip space drawn as x, y, z, nothing divided), at 1 it is the full projective matrix.
+ */
+const withDivide = (m: Mat4, d: number): Mat4 => m.map((v, i) => (i % 4 === 3 ? (i === 15 ? 1 : 0) + (v - (i === 15 ? 1 : 0)) * d : v));
+
 const CLIP_SPACE_STAGES = new Set(["projection", "vertexShader", "assembly", "clipping", "divide", "viewport", "rasterize", "depthTest", "fragment"]);
 
 export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace => {
@@ -103,29 +109,35 @@ export const displaySpace = (scene: Scene, state: JourneyState): DisplaySpace =>
     return { name: "World space", world: identity(), object: (o) => (o.id === current ? modelMatrixAt(o.transform, state.scrub) : objectModel(o)) };
   }
   if (CLIP_SPACE_STAGES.has(id)) {
-    // Through the (blended) Projection matrix, then divided by w. The depth flip at the front
-    // turns clip space's +z back into camera space's −z, so the picture never turns inside out:
-    // at the start of the Projection stage this is exactly camera space.
+    // Through the (blended) Projection matrix. The depth flip at the front turns clip space's
+    // +z back into camera space's −z, so the picture never turns inside out: at the start of
+    // the Projection stage this is exactly camera space.
     const t = id === "projection" ? state.scrub : 1;
-    const [p, zoom] = phaseProgress(PROJECTION_PHASES, t);
-    const k = 1 + (NDC_DISPLAY_SCALE - 1) * p;
+    // Until the divide, w is set aside (x, y, z drawn as they are): the frustum is a 45° pyramid.
+    // The Perspective divide stage brings w in, which squashes the pyramid into the −1..1 box.
+    const before = (sid: string) => state.stageIndex < STAGES.findIndex((st) => st.id === sid);
+    const [d, zoom] = before("divide") ? [0, 0] : id === "divide" ? phaseProgress(DIVIDE_PHASES, state.scrub) : [1, 1];
+    const k = NDC_DISPLAY_SCALE;
     // From the viewport stage on, the box stretches to the frame's aspect and flattens in depth:
     // the pixel grid, with depth (0..1) kept as a thin slab behind it.
-    const after = STAGES.findIndex((st) => st.id === "viewport");
-    const v = state.stageIndex < after ? 0 : id === "viewport" ? phaseProgress(VIEWPORT_PHASES, state.scrub)[0] : 1;
+    const v = before("viewport") ? 0 : id === "viewport" ? phaseProgress(VIEWPORT_PHASES, state.scrub)[0] : 1;
     const { width, height } = scene.frame;
     const ax = 1 + (width / height - 1) * v;
     const az = 1 + (SCREEN_DEPTH_THICKNESS / (2 * NDC_DISPLAY_SCALE) - 1) * v;
-    const world = multiplyAll(scaling([k * ax, k, k * az]), DEPTH_FLIP, projectionMatrixAt(scene.camera, t), viewMatrix(scene.camera));
+    const world = multiplyAll(scaling([k * ax, k, k * az]), DEPTH_FLIP, withDivide(projectionMatrixAt(scene.camera, t), d), viewMatrix(scene.camera));
     const name =
       id === "projection" && t < 1
-        ? "Camera → clip space, shown after ÷ w"
-        : v >= 1
-          ? `Screen: ${width}×${height} pixels, depth kept (drawn thin)`
-          : v > 0
-            ? "NDC → screen pixels"
-            : "Clip space ÷ w (NDC): the −1..1 box";
-    return { name, world, object: (o) => multiply(world, objectModel(o)), projective: true, ndcScale: [k * ax, k, k * az], screen: v, focus: zoom, squashed: p >= 1 };
+        ? "Camera → clip space (x, y, z; w set aside)"
+        : d === 0
+          ? "Clip space: x, y, z as they are (w set aside)"
+          : d < 1
+            ? "Clip space ÷ w → NDC"
+            : v >= 1
+              ? `Screen: ${width}×${height} pixels, depth kept (drawn thin)`
+              : v > 0
+                ? "NDC → screen pixels"
+                : "NDC: the −1..1 box";
+    return { name, world, object: (o) => multiply(world, objectModel(o)), projective: true, ndcScale: [k * ax, k, k * az], screen: v, focus: zoom, divided: d };
   }
   if (id === "view") {
     const v = viewMatrixAt(scene.camera, state.scrub);

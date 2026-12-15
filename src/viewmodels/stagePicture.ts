@@ -183,8 +183,6 @@ const followedMarker = (
   return at ? marker(at) : [];
 };
 
-const flipZ = (p: Vec3): Vec3 => [p[0], p[1], -p[2]];
-
 /** The 12 edges of a box whose corners are numbered x * 4 + y * 2 + z (each 0 or 1). */
 const boxEdges = (): [number, number][] => {
   const edges: [number, number][] = [];
@@ -347,25 +345,23 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
     const { camera } = trace.scene;
     const t = state.scrub;
     const q = projectionMatrixAt(camera, t);
-    // Where a camera-space point is drawn: through the blended matrix, then divided by w.
-    // Depth points away from the viewer in both spaces, so the picture never turns inside out.
+    // Where a camera-space point is drawn: through the blended matrix, x, y and z as they are
+    // (w set aside: the divide is step 8). Depth points away from the viewer in both spaces.
     const draw = (eye: Vec3): P2 | null => {
       const c = transform(q, toPoint4(eye));
-      return c[3] > 0.05 ? oblique([c[0] / c[3], c[1] / c[3], -c[2] / c[3]]) : null;
+      return oblique([c[0], c[1], -c[2]]);
     };
     const seg = (a: P2 | null, b: P2 | null, stroke: string, width = 1, dashed = false): Shape[] => (a && b ? [line(a, b, stroke, width, dashed)] : []);
 
     const colors = objectColors(trace);
     const shapes: Shape[] = [];
-    // The target: the −1..1 box everything visible ends up in.
-    const box: Vec3[] = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z] as Vec3)));
-    for (const [a, b] of boxEdges()) shapes.push(line(oblique(flipZ(box[a])), oblique(flipZ(box[b])), "rgba(245, 185, 66, 0.35)", 1, true));
-    // The frustum in camera space, squashed by the same matrix.
+    // The frustum in camera space, stretched by the same matrix (its tip stays at the camera).
     const h = (d: number) => Math.tan((camera.fovYDeg * Math.PI) / 360) * d;
     const corners: Vec3[] = [camera.near, camera.far].flatMap((d) => [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [sx * h(d) * camera.aspect, sy * h(d), -d] as Vec3)));
     // boxEdges() uses index = x * 4 + y * 2 + z; match it with depth as the last axis.
     const frustumPt = (i: number) => corners[(i & 1) * 4 + ((i >> 2) & 1) * 2 + ((i >> 1) & 1)];
     for (const [a, b] of boxEdges()) shapes.push(...seg(draw(frustumPt(a)), draw(frustumPt(b)), FRAME, 1.5));
+    for (const c of corners.slice(0, 4)) shapes.push(...seg(draw([0, 0, 0]), draw(c), FRAME, 1, true));
     const o = drawCallObject(trace.scene, state);
     {
       const pts = trace.vertices[o.id].map((v) => draw(v.eye));
@@ -377,7 +373,8 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
 
     // Frame the objects (not the far end of the frustum) at the start, and the box at the end.
     const start = [trace.vertices[o.id]].flatMap((vs) => vs.filter((v) => v.eye[2] < -0.2 && v.eye[2] > -9 && Math.abs(v.eye[0]) < 6).map((v) => oblique([v.eye[0], v.eye[1], v.eye[2]])));
-    const [b0, b1] = [fit([...start, oblique([0, 0, 0])], 0.1), fit(box.map((p) => oblique(p)), 0.25)];
+    const end = trace.vertices[o.id].map((v) => draw(v.eye)).filter((p): p is P2 => p !== null);
+    const [b0, b1] = [fit([...start, oblique([0, 0, 0])], 0.1), fit([...end, draw([0, 0, 0])!], 0.15)];
     const k = t * t * (3 - 2 * t);
     const bounds = b0.map((v, i) => v + (b1[i] - v) * k) as unknown as PicturePanel["bounds"];
 
@@ -399,11 +396,11 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
       ],
     };
     return {
-      panels: [{ label: "Frustum squashing into a box (shown after ÷ w)", bounds, yDown: false, shapes }, xw],
+      panels: [{ label: "Frustum stretched into clip space (x, y, z; w set aside)", bounds, yDown: false, shapes }, xw],
       caption:
         t >= 1
-          ? "Clip space: w now holds the distance ahead, and dividing by it squashes the frustum into the −1..1 box."
-          : "The matrix blends into P: w grows from 1 to the distance ahead, and the frustum squashes into a box.",
+          ? "Clip space: the frustum's sides now slope at 45° (x = ±w, y = ±w) and w holds the distance ahead. Nothing has shrunk yet: that is the divide, step 8."
+          : "The matrix blends into P: x and y stretch so the sides slope at 45°, z is remapped, and w grows from 1 to the distance ahead.",
     };
   },
   vertexShader: (trace, state) => {
@@ -506,7 +503,7 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
         { label: "NDC from the front (x, y)", bounds: [-1.2, -1.2, 1.2, 1.2], yDown: false, shapes: [ndcBox(), ...tris((p) => [p[0], p[1]])] },
         { label: "NDC from above (x, z: −1 near, 1 far)", bounds: [-1.2, -1.2, 1.2, 1.2], yDown: false, shapes: [ndcBox(), ...tris((p) => [p[0], p[2]])] },
       ],
-      caption: "x, y and z divided by w: everything visible now fits in the −1..1 cube, and far things have shrunk.",
+      caption: "x, y and z divided by w: the 45° pyramid squashes into the −1..1 cube, and far things shrink. This is where perspective happens.",
     };
   },
 
