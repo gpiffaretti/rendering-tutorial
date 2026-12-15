@@ -1,31 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { at, defaultScene, modelMatrix, multiply, runPipeline, STAGES, stageIndexOf, viewMatrix, type StageId } from "../core";
+import { at, defaultScene, modelMatrix, multiply, runPipeline, STAGES, stageIndexOf, transformPoint, viewMatrix, type StageId } from "../core";
 import { createJourney } from "../journey";
 import { stagePictureViewModel } from "./stagePicture";
-import { followedVertexViewModel, matrixInspectorViewModel, NDC_DISPLAY_SCALE, num, scrubViewModel, vecText } from "./transforms";
+import { matrixInspectorViewModel, NDC_DISPLAY_SCALE, num, scrubViewModel } from "./transforms";
 import { slice } from "./drawCalls";
 import { REJECTED, worldViewModel } from "./world";
 
-/** The journey at a stage of the pyramid's draw call (the second one), with the pyramid's tip followed. */
+/** The journey at a stage of the pyramid's draw call (the second one). */
 const setup = (stage: StageId, scrub = 1) => {
   const j = createJourney(defaultScene);
   j.goToStage(stageIndexOf(stage));
   j.goToDrawCall(1);
   j.setScrub(scrub);
-  j.followVertex({ objectId: "pyramid", index: 2 });
   return j;
 };
 const trace = runPipeline(defaultScene);
 const pyramid = defaultScene.objects.find((o) => o.id === "pyramid")!;
+/** Where the world view draws the pyramid's tip (vertex 2). */
+const tip = (vm: ReturnType<typeof worldViewModel>) =>
+  transformPoint(vm.objects.find((o) => o.id === "pyramid")!.modelMatrix, pyramid.mesh.positions[2]);
 
 describe("matrix inspector", () => {
-  it("shows the finished Model matrix of the followed vertex's object, and applies it to the vertex", () => {
+  it("shows the finished Model matrix of the draw call's object", () => {
     const vm = matrixInspectorViewModel(trace, setup("model").getState())!;
     const m = modelMatrix(pyramid.transform.position, pyramid.transform.rotationDeg, pyramid.transform.scale);
     expect(vm.title).toContain("Pyramid");
     expect(vm.status).toBe("final");
     vm.cells.forEach((c, i) => expect(c.value).toBe(num(at(m, Math.floor(i / 4), i % 4))));
-    expect(vm.product?.output).toBe(vecText([...trace.vertices.pyramid[2].world, 1]));
     expect(vm.objectControls?.objectId).toBe("pyramid");
   });
 
@@ -42,7 +43,6 @@ describe("matrix inspector", () => {
     expect(vm.cells.filter((c) => c.highlighted).length).toBe(1);
     expect(vm.cells[3 * 4 + 2]).toMatchObject({ value: "−1.00", highlighted: true });
     expect(vm.note).toMatch(/distance/);
-    expect(vm.product?.output).toBe(vecText(trace.vertices.pyramid[2].clip));
   });
 
   it("is only shown for the vertex shader's stages", () => {
@@ -52,30 +52,19 @@ describe("matrix inspector", () => {
   });
 });
 
-describe("followed vertex", () => {
-  it("reveals one more space per stage, live while scrubbing", () => {
-    const start = followedVertexViewModel(trace, setup("model", 0).getState())!;
-    expect(start.rows[1]).toEqual({ space: "World", value: vecText([0, 1, 0, 1]), state: "current" });
-    expect(start.rows[2].value).toBe("…");
-    const end = followedVertexViewModel(trace, setup("viewport").getState())!;
-    expect(end.rows.every((r) => r.value !== "…")).toBe(true);
-    expect(end.rows[5].value).toMatch(/^pixel \(\d+, \d+\), depth/);
-  });
-});
-
 describe("world view during the transformations", () => {
   it("puts the camera at the origin, looking down −z, at the end of the View transition", () => {
     const vm = worldViewModel(defaultScene, setup("view").getState());
     vm.camera.position.forEach((c) => expect(c).toBeCloseTo(0, 9));
     expect(vm.spaceName).toBe("Camera space");
-    const p = vm.followed!;
+    const p = tip(vm);
     const expected = trace.vertices.pyramid[2].eye;
     p.forEach((c, i) => expect(c).toBeCloseTo(expected[i], 9));
   });
 
   it("starts the draw call's object at the origin when the Model transition starts, shown as vertices only", () => {
     const vm = worldViewModel(defaultScene, setup("model", 0).getState());
-    expect(vm.followed).toEqual([0, 1, 0]);
+    tip(vm).forEach((c, i) => expect(c).toBeCloseTo([0, 1, 0][i], 9));
     expect(vm.objects.find((o) => o.id === "pyramid")!.style).toBe("points");
   });
 
@@ -119,7 +108,7 @@ describe("world view during the transformations", () => {
     expect(vm.spaceName).toMatch(/^Model space/);
     expect(vm.objects.map((o) => o.opacity)).toEqual(defaultScene.objects.map((o) => (o.id === "pyramid" ? 1 : 0)));
     expect(vm.objects.find((o) => o.id === "pyramid")!.modelMatrix).toEqual(modelMatrix([0, 0, 0], [0, 0, 0], [1, 1, 1]));
-    expect(vm.followed).toEqual(pyramid.mesh.positions[2]);
+    expect(tip(vm)).toEqual(pyramid.mesh.positions[2]);
   });
 
   it("stretches the frustum into the 45° clip-space pyramid at Projection, and divides it into the box at step 8", () => {
@@ -144,9 +133,9 @@ describe("world view during the transformations", () => {
     }
     // The pyramid keeps its tip: four edges run to it.
     expect(end.frustumEdges).toHaveLength(16);
-    // The followed vertex sits at its clip-space x, y, z, nothing divided.
+    // The pyramid's tip sits at its clip-space x, y, z, nothing divided.
     const c = trace.vertices.pyramid[2].clip;
-    end.followed!.forEach((x, i) => expect(x).toBeCloseTo(c[i] * (i === 2 ? -1 : 1), 6));
+    tip(end).forEach((x, i) => expect(x).toBeCloseTo(c[i] * (i === 2 ? -1 : 1), 6));
 
     // Step 8: the dashed box shows while the pyramid squashes into it; then everything is in NDC.
     expect(worldViewModel(defaultScene, setup("divide", 0.3).getState()).clipBoxEdges).toHaveLength(12);
@@ -154,7 +143,7 @@ describe("world view during the transformations", () => {
     expect(divided.clipBoxEdges).toHaveLength(0);
     expect(divided.focus).toBe(1);
     for (const [a, b] of divided.frustumEdges) for (const p of [a, b]) p.forEach((x) => expect(Math.abs(x)).toBeCloseTo(k, 6));
-    divided.followed!.forEach((x, i) => expect(x).toBeCloseTo((c[i] / c[3]) * k * (i === 2 ? -1 : 1), 6));
+    tip(divided).forEach((x, i) => expect(x).toBeCloseTo((c[i] / c[3]) * k * (i === 2 ? -1 : 1), 6));
   });
 
   it("turns the box into the pixel grid during the viewport stage", () => {
@@ -202,13 +191,6 @@ describe("world view during the transformations", () => {
     expect(loop.showFrustum).toBe(true);
     const whole = worldViewModel(defaultScene, createJourney(defaultScene).getState()); // stage 0, the whole scene
     expect(whole.objects.every((o) => o.opacity === 1)).toBe(true);
-  });
-
-  it("hides the followed vertex while another object's draw call runs", () => {
-    const j = setup("view");
-    j.goToDrawCall(0);
-    expect(worldViewModel(defaultScene, j.getState()).followed).toBeNull();
-    expect(followedVertexViewModel(trace, j.getState())!.notes[0]).toMatch(/draw call 2/);
   });
 });
 

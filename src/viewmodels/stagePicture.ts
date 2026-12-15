@@ -6,7 +6,6 @@ import {
   projectionMatrixAt,
   STAGES,
   toPoint4,
-  toScreen,
   transform,
   transformPoint,
   viewMatrixAt,
@@ -16,7 +15,7 @@ import {
   type Vec4,
 } from "../core";
 import type { JourneyState } from "../journey";
-import { currentDrawCall, drawCallObject, inDrawCall, slice, toRgba } from "./drawCalls";
+import { currentDrawCall, drawCallObject, slice, toRgba } from "./drawCalls";
 import { inspectedObject } from "./transforms";
 import { REJECTED } from "./world";
 
@@ -160,28 +159,8 @@ const pixelGrid = (width: number, height: number): Shape[] => [
   ...Array.from({ length: height + 1 }, (_, j) => line([0, j], [width, j], GRID)),
 ];
 
-const FOLLOW = "#ff8a3d";
-
-/** The followed vertex's marker: an orange dot with a pale ring, drawn on top. */
-const marker = (at: P2): Shape[] => [
-  { kind: "dot", at, color: "rgba(255, 255, 255, 0.85)", radius: 6.5 },
-  { kind: "dot", at, color: FOLLOW, radius: 4.5 },
-];
-
-/** The followed vertex's marker at a position picked by the caller, or nothing. */
-const followedMarker = (
-  trace: Trace,
-  state: JourneyState,
-  pick: (o: Trace["scene"]["objects"][number], model: Vec3, v: Trace["vertices"][string][number]) => P2 | null,
-): Shape[] => {
-  const f = state.followed;
-  const o = f && trace.scene.objects.find((ob) => ob.id === f.objectId);
-  const v = f && trace.vertices[f.objectId]?.[f.index];
-  if (!o || !v) return [];
-  if (inDrawCall(state) && drawCallObject(trace.scene, state).id !== o.id) return [];
-  const at = pick(o, v.model, v);
-  return at ? marker(at) : [];
-};
+/** Highlight colour for what the matrix inspector points at. */
+const HIGHLIGHT = "#ff8a3d";
 
 /** The 12 edges of a box whose corners are numbered x * 4 + y * 2 + z (each 0 or 1). */
 const boxEdges = (): [number, number][] => {
@@ -208,7 +187,6 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
     const near = f.near.map(oblique);
     shapes.push(...near.map((p) => line(apex, p, FRAME, 1, true)), { kind: "path", points: near, closed: true, stroke: FRAME, width: 1.5 });
     shapes.push({ kind: "dot", at: apex, color: FRAME, radius: 5 }, { kind: "text", at: apex, text: "  camera", color: FRAME });
-    shapes.push(...followedMarker(trace, state, (_, __, v) => oblique(v.world)));
 
     const nearby = (p: Vec3) => p.every((c) => Math.abs(c) <= 5.5);
     const pts = Object.values(trace.vertices).flatMap((vs) => vs.filter((v) => nearby(v.world)).map((v) => oblique(v.world)));
@@ -227,12 +205,11 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
     const pts = o.mesh.positions.map(oblique);
     const axes = AXES.map(([d, c]) => line(oblique([0, 0, 0]), oblique([d[0] * 1.2, d[1] * 1.2, d[2] * 1.2]), c, 1.5));
     const edges = meshEdges(o.mesh.indices).map(([a, b]) => line(pts[a], pts[b], css(colors[o.id]), 1.5));
-    const follow = followedMarker(trace, state, (_, p) => oblique(p));
     const mesh: PicturePanel = {
       label: `Vertex buffer: the ${o.name.toLowerCase()} in model space`,
       bounds: fit([...pts, ...axes.flatMap((sh) => (sh.kind === "path" ? sh.points : []))]),
       yDown: false,
-      shapes: [...axes, ...edges, ...follow],
+      shapes: [...axes, ...edges],
     };
     const tris = o.mesh.indices.length / 3;
     const lines: [string, string][] = [
@@ -275,13 +252,12 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
     const m = modelMatrixAt(inspected.transform, t);
     const origin = transformPoint(m, [0, 0, 0]);
     if (state.hoveredMatrixGroup === "translation") {
-      shapes.push(line(oblique([0, 0, 0]), oblique(origin), FOLLOW, 2.5, true), { kind: "dot", at: oblique(origin), color: FOLLOW, radius: 4 });
+      shapes.push(line(oblique([0, 0, 0]), oblique(origin), HIGHLIGHT, 2.5, true), { kind: "dot", at: oblique(origin), color: HIGHLIGHT, radius: 4 });
     }
     if (state.hoveredMatrixGroup === "linear") {
       AXES.forEach(([, c], i) => shapes.push(line(oblique(origin), oblique(transformPoint(m, [i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0])), c, 3)));
     }
     shapes.push({ kind: "dot", at: oblique(trace.scene.camera.position), color: FRAME, radius: 5 }, { kind: "text", at: oblique(trace.scene.camera.position), text: "  camera", color: FRAME });
-    shapes.push(...followedMarker(trace, state, (o, p) => oblique(transformPoint(modelMatrixAt(o.transform, t), p))));
 
     // Frame the object's start and end and the camera, so the view stays still while it plays.
     // The big ground plane may run off the edges.
@@ -322,7 +298,6 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
         ...origin(pick),
         ...wireframes(trace, state, (vx) => pick(toEye(vx.world))),
         ...frustum(pick),
-        ...followedMarker(trace, state, (_, __, vx) => pick(toEye(vx.world))),
       ],
     });
     const t = state.scrub;
@@ -367,9 +342,6 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
       const pts = trace.vertices[o.id].map((v) => draw(v.eye));
       for (const [a, b] of meshEdges(o.mesh.indices)) shapes.push(...seg(pts[a], pts[b], css(colors[o.id]), 1.5));
     }
-    const fv = state.followed?.objectId === o.id ? trace.vertices[o.id][state.followed.index] : undefined;
-    const fp = fv ? draw(fv.eye) : null;
-    if (fp) shapes.push(...marker(fp));
 
     // Frame the objects (not the far end of the frustum) at the start, and the box at the end.
     const start = [trace.vertices[o.id]].flatMap((vs) => vs.filter((v) => v.eye[2] < -0.2 && v.eye[2] > -9 && Math.abs(v.eye[0]) < 6).map((v) => oblique([v.eye[0], v.eye[1], v.eye[2]])));
@@ -392,7 +364,6 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
           const c = transform(q, toPoint4(v.eye));
           return [c[0], c[3]];
         }),
-        ...(fv ? marker(((c) => [c[0], c[3]] as P2)(transform(q, toPoint4(fv.eye)))) : []),
       ],
     };
     return {
@@ -421,7 +392,6 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
           shapes: [
             ndcBox(),
             ...dots,
-            ...followedMarker(trace, state, (_, __, v) => ndcXY(v.clip)),
             { kind: "text", at: [-1.55, 1.5], text: "gl_Position = P · V · M · position;", color: FRAME, size: 13 },
             { kind: "text", at: [-1.55, 1.36], text: `run ${count} times, once per vertex, all in parallel`, color: MUTED },
           ],
@@ -522,12 +492,6 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
             ...slice(trace.screenTriangles, currentDrawCall(trace, state).screenTriangles).map(
               (t): Shape => ({ kind: "path", points: t.vertices.map((v) => [v.screen[0], v.screen[1]] as P2), closed: true, stroke: css(colors[t.objectId]) }),
             ),
-            ...followedMarker(trace, state, (_, __, v) => {
-              const c = v.clip;
-              if (c[3] <= 1e-6) return null;
-              const p = toScreen([c[0] / c[3], c[1] / c[3], c[2] / c[3]], width, height);
-              return [p[0], p[1]];
-            }),
           ],
         },
       ],

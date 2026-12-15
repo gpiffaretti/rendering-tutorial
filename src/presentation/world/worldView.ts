@@ -34,7 +34,6 @@ export class WorldView {
   private readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
   private active: THREE.Camera = this.camera;
   private readonly controls: OrbitControls;
-  private readonly raycaster = new THREE.Raycaster();
   private frameRequested = false;
   /** The learner's own orbit view, kept while the view is fitted to the pixel grid. */
   private saved: { position: THREE.Vector3; target: THREE.Vector3; fov: number } | null = null;
@@ -47,7 +46,6 @@ export class WorldView {
   constructor(
     private readonly host: HTMLElement,
     private readonly graph: SceneGraph,
-    private readonly onPick: (hit: { objectId: string; vertex: number } | null) => void,
   ) {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
@@ -64,7 +62,6 @@ export class WorldView {
     this.controls.addEventListener("change", () => this.requestRender());
     this.controls.update();
 
-    this.setupPicking();
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
   }
@@ -210,26 +207,5 @@ export class WorldView {
     this.camera.updateProjectionMatrix();
     this.applyFit();
     this.requestRender();
-  }
-
-  /** A click (not a drag) picks the vertex nearest the point clicked on an object, or nothing. */
-  private setupPicking(): void {
-    const el = this.renderer.domElement;
-    let down: { x: number; y: number } | null = null;
-    el.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
-    el.addEventListener("pointerup", (e) => {
-      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4) return;
-      const rect = el.getBoundingClientRect();
-      const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-      this.raycaster.setFromCamera(ndc, this.active);
-      const hit = this.raycaster.intersectObjects(this.graph.pickables, false)[0];
-      if (!hit?.face) return this.onPick(null);
-      const mesh = hit.object as THREE.Mesh;
-      const pos = mesh.geometry.getAttribute("position");
-      const corner = (i: number) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-      const { a, b, c } = hit.face;
-      const vertex = [a, b, c].reduce((best, i) => (corner(i).distanceTo(hit.point) < corner(best).distanceTo(hit.point) ? i : best));
-      this.onPick({ objectId: mesh.userData.objectId as string, vertex });
-    });
   }
 }

@@ -5,12 +5,6 @@ export type ViewMode = "byStage" | "byObject";
 /** Camera settings the learner can change; everything else about the camera is fixed. */
 export type CameraSettings = Pick<Camera, "fovYDeg" | "near" | "far">;
 
-/** A vertex the learner pinned, to see it in every space. */
-export interface VertexRef {
-  readonly objectId: string;
-  readonly index: number;
-}
-
 export interface JourneyState {
   readonly stageIndex: number;
   /**
@@ -22,8 +16,6 @@ export interface JourneyState {
   readonly scrub: number;
   /** True while the current transformation plays by itself. */
   readonly playing: boolean;
-  /** The vertex followed through every space, if any. */
-  readonly followed: VertexRef | null;
   /** The matrix inspector's cell group under the pointer, such as "translation". */
   readonly hoveredMatrixGroup: string | null;
   /** Object transforms the learner changed, by object id; others keep the scene's. */
@@ -65,7 +57,6 @@ export const createJourney = (scene: Scene) => {
     drawCall: 0,
     scrub: 1,
     playing: false,
-    followed: null,
     hoveredMatrixGroup: null,
     objectTransforms: {},
     mode: "byStage",
@@ -109,10 +100,6 @@ export const createJourney = (scene: Scene) => {
   };
   const pause = () => {
     if (state.playing) set({ playing: false });
-  };
-  const hasVertex = (ref: VertexRef) => {
-    const obj = scene.objects.find((o) => o.id === ref.objectId);
-    return !!obj && Number.isInteger(ref.index) && ref.index >= 0 && ref.index < obj.mesh.positions.length;
   };
 
   return {
@@ -160,15 +147,6 @@ export const createJourney = (scene: Scene) => {
       if (!state.playing) return;
       const scrub = Math.min(1, state.scrub + seconds / TRANSITION_SECONDS);
       set({ scrub, playing: scrub < 1 });
-    },
-    followVertex(ref: VertexRef | null) {
-      if (ref && !hasVertex(ref)) return;
-      set({ followed: ref });
-    },
-    /** A click on a vertex in the world view: select its object and follow that vertex. */
-    pickVertex(ref: VertexRef) {
-      if (!hasVertex(ref)) return;
-      set({ selectedObjectId: ref.objectId, followed: ref });
     },
     hoverMatrixGroup(group: string | null) {
       if (group !== state.hoveredMatrixGroup) set({ hoveredMatrixGroup: group });

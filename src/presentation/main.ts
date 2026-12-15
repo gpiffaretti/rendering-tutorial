@@ -21,13 +21,9 @@ import { WorldView } from "./world/worldView";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const journey = createJourney(defaultScene);
-// Start by following a corner of the cube (the first draw call), so the vertex panel has something to show straight away.
-journey.followVertex({ objectId: "cube", index: 0 });
 
 const graph = new SceneGraph(worldViewModel(journey.currentScene(), journey.getState()));
-const worldView = new WorldView($("world-view"), graph, (hit) =>
-  hit ? journey.pickVertex({ objectId: hit.objectId, index: hit.vertex }) : journey.selectObject(null),
-);
+const worldView = new WorldView($("world-view"), graph);
 const preview = new CameraPreview($("gpu-preview"), graph, defaultScene.camera.aspect);
 const stageCanvas = new StageCanvas($("stage-picture"));
 const updateScrubBar = createScrubBar($("scrub-bar"), journey);
@@ -100,7 +96,7 @@ const render = () => {
     ? "what our CPU pipeline wrote, one square per pixel"
     : world.screen && world.screen.amount >= 1
       ? "orthographic, seen straight on: rotation is locked for the pixel steps"
-      : "drag to orbit · scroll to zoom · click a corner to follow it";
+      : "drag to orbit · scroll to zoom";
   preview.setMatrices(cameraWorldMatrix(scene.camera), viewMatrix(scene.camera), projectionMatrix(scene.camera));
 
   const timeline = timelineViewModel(state, scene);

@@ -10,7 +10,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     body: [
       "Each object is stored as a mesh, a list of vertices (corner points) and a list of triangles that connect them, plus where to put it: a position, a rotation and a size. The vertices are measured from the object's own origin: this is called model space.",
       "The GPU cannot draw a whole scene at once. The CPU walks the scene and issues one draw call per object. Each draw call runs the whole pipeline on one mesh, and writes its pixels into the same picture, the framebuffer. The next stages follow one draw call at a time.",
-      "Drag to orbit, scroll to zoom. Click a corner to follow that vertex through every space.",
+      "Drag to orbit, scroll to zoom.",
     ],
   },
   drawCall: {
@@ -42,7 +42,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     body: [
       "The frustum is the slice of the world the camera can see: a pyramid with its tip cut off, narrow at the near plane and wide at the far plane. The goal is a simple box, the same for every camera, with the near plane on one face and the far plane on the opposite one. Anything inside the frustum should end up inside the box.",
       "A matrix can only stretch, turn and shift, and turning a pyramid into a box means shrinking the far end more than the near end. So the matrix does the part it can: it stretches x and y so the frustum's sides slope at exactly 45° (x = ±w, y = ±w), remaps depth so the near plane sits at z = −near and the far plane at z = +far, and stores each point's distance ahead in a fourth number, w. The shrinking comes later, when the GPU divides by w (stage 8).",
-      "Play it in the world view, which draws x, y and z as they are and sets w aside: the frustum straightens into a 45° pyramid, still with its tip at the camera, and nothing shrinks with distance yet. In the x-against-w picture, watch the orange vertex's w grow from 1 to its distance from the camera.",
+      "Play it in the world view, which draws x, y and z as they are and sets w aside: the frustum straightens into a 45° pyramid, still with its tip at the camera, and nothing shrinks with distance yet. In the x-against-w picture, watch each vertex's w grow from 1 to its distance from the camera.",
     ],
   },
   vertexShader: {

@@ -45,13 +45,8 @@ export class SceneGraph {
   /** The −1..1 clip box, shown from the Projection stage on. */
   private readonly clipBox: THREE.LineSegments;
   private readonly light = new THREE.DirectionalLight(0xffffff, 1.6);
-  /** World axes at the origin (shrunk with the marker when the view moves in on the −1..1 box). */
+  /** World axes at the origin (shrunk when the view moves in on the −1..1 box). */
   private readonly worldAxes = new THREE.AxesHelper(1.5);
-  /** The followed vertex: drawn on top of everything so it never hides behind its own mesh. */
-  private readonly followMarker = new THREE.Mesh(
-    new THREE.SphereGeometry(0.14, 16, 12),
-    new THREE.MeshBasicMaterial({ color: 0xff8a3d, depthTest: false }),
-  );
 
   constructor(vm: WorldViewVM) {
     this.scene.background = new THREE.Color(0x0c0d11);
@@ -107,9 +102,7 @@ export class SceneGraph {
     // World axes at the origin, so it is visible where the camera ends up in stage 2.
     const worldAxes = this.worldAxes;
     worldAxes.layers.set(HELPER_LAYER);
-    this.followMarker.layers.set(HELPER_LAYER);
-    this.followMarker.renderOrder = 10;
-    this.scene.add(worldAxes, this.followMarker);
+    this.scene.add(worldAxes);
     this.frustumLines = new THREE.LineSegments(
       new THREE.BufferGeometry(),
       new THREE.LineBasicMaterial({ color: 0xf5b942, transparent: true, opacity: 0.85 }),
@@ -128,12 +121,6 @@ export class SceneGraph {
       this.scene.add(helper);
     }
     this.update(vm);
-  }
-
-  /** Clickable meshes, for picking. */
-  get pickables(): THREE.Object3D[] {
-    // Hidden meshes (other draw calls) and meshes shown only as dots or edges are not clickable.
-    return [...this.meshes.values()].filter((m) => m.visible);
   }
 
   update(vm: WorldViewVM): void {
@@ -205,10 +192,7 @@ export class SceneGraph {
     const n = vm.nearPlane;
     this.nearPlane.geometry.setAttribute("position", new THREE.Float32BufferAttribute([...n[0], ...n[1], ...n[2], ...n[0], ...n[2], ...n[3]], 3));
 
-    this.followMarker.visible = vm.followed !== null;
-    if (vm.followed) this.followMarker.position.set(...vm.followed);
-    // The view moves about 4× closer to the −1..1 box, so shrink the marker and axes to match.
-    this.followMarker.scale.setScalar(1 - 0.7 * vm.focus);
+    // The view moves about 4× closer to the −1..1 box, so shrink the axes to match.
     this.worldAxes.scale.setScalar(1 - 0.5 * vm.focus);
 
     const d = vm.light.direction;

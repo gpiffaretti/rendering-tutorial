@@ -15,7 +15,7 @@ import {
 } from "../core";
 import type { JourneyState } from "../journey";
 import { currentDrawCall, drawCallObject, inDrawCall, slice, toRgba } from "./drawCalls";
-import { displaySpace, followedDisplayPosition } from "./transforms";
+import { displaySpace } from "./transforms";
 
 export interface WorldObjectVM {
   readonly id: string;
@@ -52,8 +52,6 @@ export interface WorldViewVM {
   /** The near-plane rectangle, drawn filled to show where the image is formed. */
   readonly nearPlane: readonly [Vec3, Vec3, Vec3, Vec3];
   readonly light: { readonly direction: Vec3 };
-  /** The followed vertex, where it is drawn right now. */
-  readonly followed: Vec3 | null;
   /** False when the camera body has no place in the space shown (model space, or after projection). */
   readonly showCamera: boolean;
   /** False in model space, where there is no camera to have a frustum. */
@@ -271,7 +269,6 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
     nearPlane: f.near,
     // Directions don't survive a projective matrix, so light clip space as camera space is lit.
     light: { direction: transformDirection(space.projective ? viewMatrix(scene.camera) : space.world, scene.light.direction) },
-    followed: followedDisplayPosition(scene, state, space),
     showCamera: !space.modelSpace && !space.projective,
     showFrustum: !space.modelSpace,
     // The dashed box is the target the frustum squashes into; once it has, the frustum is the box.

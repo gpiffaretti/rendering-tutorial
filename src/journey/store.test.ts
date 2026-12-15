@@ -106,14 +106,6 @@ describe("journey: transformations", () => {
     expect(j.getState().playing).toBe(false);
   });
 
-  it("follows only vertices that exist, and picking one selects its object", () => {
-    const j = createJourney(defaultScene);
-    j.followVertex({ objectId: "cube", index: 999 });
-    expect(j.getState().followed).toBeNull();
-    j.pickVertex({ objectId: "pyramid", index: 2 });
-    expect(j.getState()).toMatchObject({ selectedObjectId: "pyramid", followed: { objectId: "pyramid", index: 2 } });
-  });
-
   it("applies clamped object changes to the scene and can undo them", () => {
     const j = createJourney(defaultScene);
     j.setObjectTransform("cube", { rotationDeg: [0, 400, 0], position: [1, 2, 3] });
