@@ -120,7 +120,9 @@ describe("world view during the transformations", () => {
     );
     const end = worldViewModel(defaultScene, setup("projection", 1).getState());
     expect(end.showCamera).toBe(false);
-    expect(end.clipBoxEdges).toHaveLength(12);
+    // The dashed target box shows while the frustum squashes, and goes once it has.
+    expect(end.clipBoxEdges).toHaveLength(0);
+    expect(worldViewModel(defaultScene, setup("projection", 0.5).getState()).clipBoxEdges).toHaveLength(12);
     // Every frustum corner lands on a corner of the (scaled) box.
     for (const [a, b] of end.frustumEdges) for (const p of [a, b]) p.forEach((c) => expect(Math.abs(c)).toBeCloseTo(k, 6));
     // The followed vertex sits at its NDC position, depth flipped back to point away from the viewer.

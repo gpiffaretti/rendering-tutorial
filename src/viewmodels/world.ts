@@ -58,7 +58,7 @@ export interface WorldViewVM {
   readonly showCamera: boolean;
   /** False in model space, where there is no camera to have a frustum. */
   readonly showFrustum: boolean;
-  /** Edges of the −1..1 clip box (as drawn), during and after the Projection stage; empty otherwise. */
+  /** Edges of the −1..1 clip box (as drawn) while the Projection stage plays; empty otherwise. */
   readonly clipBoxEdges: readonly (readonly [Vec3, Vec3])[];
   /** Extra shapes for the current draw call, already in display space (null when there are none). */
   readonly overlay: DrawCallOverlayVM | null;
@@ -267,7 +267,8 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
     followed: followedDisplayPosition(scene, state, space),
     showCamera: !space.modelSpace && !space.projective,
     showFrustum: !space.modelSpace,
-    clipBoxEdges: space.projective ? boxEdges : [],
+    // The dashed box is the target the frustum squashes into; once it has, the frustum is the box.
+    clipBoxEdges: space.projective && (space.focus ?? 0) < 1 ? boxEdges : [],
     spaceName: finalFrame ? `The finished frame: ${finalFrame.width}×${finalFrame.height} pixels` : space.name,
     finalFrame,
   };

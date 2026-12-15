@@ -188,7 +188,7 @@ export class SceneGraph {
     this.gizmo.visible = vm.showCamera;
     this.frustumLines.visible = vm.showFrustum;
     // In clip space the filled near plane would cover the box's front face and hide the meshes.
-    this.nearPlane.visible = vm.showFrustum && vm.clipBoxEdges.length === 0;
+    this.nearPlane.visible = vm.showFrustum && vm.showCamera; // not in clip space, where the frustum is the box
     this.clipBox.visible = vm.clipBoxEdges.length > 0;
     if (this.clipBox.visible) {
       this.clipBox.geometry.setAttribute("position", new THREE.Float32BufferAttribute(vm.clipBoxEdges.flatMap(([a, b]) => [...a, ...b]), 3));
