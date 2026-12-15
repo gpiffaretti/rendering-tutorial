@@ -1,0 +1,76 @@
+import { CHAPTERS, STAGES, type Scene } from "../core";
+import { stageText } from "../content/stages";
+import { CAMERA_LIMITS, type JourneyState } from "../journey";
+
+const fmt = (n: number) => (Math.abs(n) < 5e-4 ? "0.000" : n.toFixed(3));
+
+export interface TimelineVM {
+  readonly chapters: readonly { readonly title: string; readonly stages: readonly { index: number; title: string; current: boolean; done: boolean }[] }[];
+  readonly canBack: boolean;
+  readonly canNext: boolean;
+  readonly label: string;
+}
+
+export const timelineViewModel = (state: JourneyState): TimelineVM => ({
+  chapters: CHAPTERS.map((title, chapter) => ({
+    title,
+    stages: STAGES.flatMap((s, index) =>
+      s.chapter === chapter
+        ? [{ index, title: s.title, current: index === state.stageIndex, done: index < state.stageIndex }]
+        : [],
+    ),
+  })),
+  canBack: state.stageIndex > 0,
+  canNext: state.stageIndex < STAGES.length - 1,
+  label: `Stage ${state.stageIndex} of ${STAGES.length - 1}`,
+});
+
+export interface ExplanationVM {
+  readonly heading: string;
+  readonly space: string;
+  readonly summary: string;
+  readonly body: readonly string[];
+}
+
+export const explanationViewModel = (state: JourneyState): ExplanationVM => {
+  const stage = STAGES[state.stageIndex];
+  const text = stageText[stage.id];
+  return { heading: `${state.stageIndex} · ${stage.title}`, space: stage.space, summary: text.summary, body: text.body };
+};
+
+export interface VertexTableVM {
+  readonly objectName: string;
+  readonly vertexCount: number;
+  readonly triangleCount: number;
+  readonly columns: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}
+
+/** Stage 0's vertex list for the selected object, in model space. */
+export const vertexTableViewModel = (scene: Scene, state: JourneyState): VertexTableVM | null => {
+  const obj = scene.objects.find((o) => o.id === state.selectedObjectId);
+  if (!obj) return null;
+  const m = obj.mesh;
+  return {
+    objectName: obj.name,
+    vertexCount: m.positions.length,
+    triangleCount: m.indices.length / 3,
+    columns: ["#", "x", "y", "z", "r", "g", "b"],
+    rows: m.positions.map((p, i) => [String(i), fmt(p[0]), fmt(p[1]), fmt(p[2]), ...m.colors[i].map((c) => c.toFixed(2))]),
+  };
+};
+
+export interface CameraControlsVM {
+  readonly sliders: readonly { key: "fovYDeg" | "near" | "far"; label: string; value: number; min: number; max: number; step: number; display: string }[];
+}
+
+export const cameraControlsViewModel = (state: JourneyState): CameraControlsVM => {
+  const c = state.cameraSettings;
+  return {
+    sliders: [
+      { key: "fovYDeg", label: "Field of view", value: c.fovYDeg, ...CAMERA_LIMITS.fovYDeg, step: 1, display: `${c.fovYDeg.toFixed(0)}°` },
+      { key: "near", label: "Near plane", value: c.near, ...CAMERA_LIMITS.near, step: 0.05, display: c.near.toFixed(2) },
+      { key: "far", label: "Far plane", value: c.far, ...CAMERA_LIMITS.far, step: 0.5, display: c.far.toFixed(1) },
+    ],
+  };
+};
