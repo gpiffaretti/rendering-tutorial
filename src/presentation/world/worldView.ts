@@ -20,6 +20,8 @@ const DEFAULT_FOV = 45;
 const DEFAULT_NEAR = 0.1;
 const DEFAULT_FAR = 200;
 const MARGIN = 1.04;
+/** Where the world view starts, and goes back to at each new draw call. */
+const HOME = { position: new THREE.Vector3(13, 9, 14), target: new THREE.Vector3(0, 0, -2) };
 const smooth = (t: number) => t * t * (3 - 2 * t);
 
 /** The orbitable "god's eye" view: the scene from outside, with the camera and its frustum. */
@@ -46,13 +48,13 @@ export class WorldView {
     this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
     host.appendChild(this.renderer.domElement);
 
-    this.camera.position.set(13, 9, 14);
+    this.camera.position.copy(HOME.position);
     this.camera.layers.enable(HELPER_LAYER);
     this.ortho.layers.enable(HELPER_LAYER);
     this.ortho.position.set(0, 0, 50);
     this.ortho.lookAt(0, 0, 0);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.target.set(0, 0, -2);
+    this.controls.target.copy(HOME.target);
     this.controls.enableDamping = true;
     this.controls.addEventListener("change", () => this.requestRender());
     this.controls.update();
@@ -71,6 +73,25 @@ export class WorldView {
       if (this.controls.enabled && this.controls.update()) this.requestRender();
       this.renderer.render(this.graph.scene, this.active);
     });
+  }
+
+  /** Put the view back where it starts: same position, angle, zoom and perspective projection. */
+  resetView(): void {
+    this.saved = null;
+    this.fitKey = "";
+    this.active = this.camera;
+    this.camera.position.copy(HOME.position);
+    this.camera.up.set(0, 1, 0);
+    this.camera.fov = DEFAULT_FOV;
+    this.camera.near = DEFAULT_NEAR;
+    this.camera.far = DEFAULT_FAR;
+    this.camera.updateProjectionMatrix();
+    this.controls.target.copy(HOME.target);
+    this.controls.enabled = true;
+    this.controls.update();
+    // A fit still in force (the pixel steps) starts again from the home view.
+    this.applyFit();
+    this.requestRender();
   }
 
   /**

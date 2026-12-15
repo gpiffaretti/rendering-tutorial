@@ -1,5 +1,5 @@
 import "./styles.css";
-import { cameraWorldMatrix, defaultScene, projectionMatrix, runPipeline, viewMatrix, type Trace } from "../core";
+import { cameraWorldMatrix, defaultScene, isDrawCallStage, projectionMatrix, runPipeline, viewMatrix, type Trace } from "../core";
 import { createJourney } from "../journey";
 import {
   drawCallQueueViewModel,
@@ -61,12 +61,21 @@ const whenChanged = <T>(render: (vm: T) => void) => {
 const showTimeline = whenChanged((vm: ReturnType<typeof timelineViewModel>) => renderTimeline($("timeline"), vm, journey));
 const showExplanation = whenChanged((vm: ReturnType<typeof explanationViewModel>) => renderExplanation($("explanation"), vm));
 
+let lastViewKey: string | null = null;
+
 const render = () => {
   const state = journey.getState();
   const scene = journey.currentScene();
   const t = currentTrace();
 
   const world = worldViewModel(scene, state, t);
+  // Each draw call (and the finished frame) starts from the home view, whatever the learner did to it.
+  const viewKey = `${state.drawCall}:${isDrawCallStage(state.stageIndex)}`;
+  if (lastViewKey !== null && viewKey !== lastViewKey) {
+    worldView.setScreenFit(null);
+    worldView.resetView();
+  }
+  lastViewKey = viewKey;
   graph.update(world);
   worldView.setScreenFit(world.screen && { amount: world.screen.amount, halfX: world.screen.halfX, halfY: world.screen.halfY });
   worldView.requestRender();

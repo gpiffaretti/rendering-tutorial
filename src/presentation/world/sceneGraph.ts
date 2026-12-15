@@ -154,11 +154,16 @@ export class SceneGraph {
       }
       material.opacity = o.opacity;
       mesh.visible = o.opacity > 0 && o.style === "solid";
-      for (const [helper, style] of [[this.dots.get(o.id)!, "points"], [this.wires.get(o.id)!, "wire"]] as const) {
+      const dots = this.dots.get(o.id)!;
+      const wire = this.wires.get(o.id)!;
+      for (const helper of [dots, wire]) {
         helper.matrix.copy(m);
         helper.matrixWorldNeedsUpdate = true;
-        helper.visible = o.opacity > 0 && o.style === style;
       }
+      dots.visible = o.opacity > 0 && o.style === "points";
+      // With the vertices, a faint wireframe shows which mesh they belong to.
+      wire.visible = o.opacity > 0 && (o.style === "wire" || o.style === "points");
+      (wire.material as THREE.LineBasicMaterial).opacity = o.style === "points" ? 0.3 : 0.7;
     }
 
     this.updateScreen(vm);
