@@ -6,7 +6,6 @@ import {
   projectionMatrixAt,
   STAGES,
   toPoint4,
-  toScreen,
   transform,
   transformPoint,
   viewMatrixAt,
@@ -16,12 +15,17 @@ import {
   type Vec4,
 } from "../core";
 import type { JourneyState } from "../journey";
+import { currentDrawCall, drawCallObject, slice, toRgba } from "./drawCalls";
 import { inspectedObject } from "./transforms";
+import { REJECTED } from "./world";
 
 /**
- * Milestone 3's "basic picture" for every stage: a few flat 2D panels described as plain
- * shapes. The presentation layer only has to draw lines, dots, text and pixel grids, so
- * what each stage shows is decided here, from the trace, and stays testable without a DOM.
+ * The picture for every stage: a few flat 2D panels described as plain shapes. The
+ * presentation layer only has to draw lines, dots, text and pixel grids, so what each stage
+ * shows is decided here, from the trace, and stays testable without a DOM.
+ *
+ * Stage 0 shows the whole scene. Stages 1 to 11 run once per draw call, so their pictures
+ * only show the current draw call's object, plus the framebuffer as earlier draw calls left it.
  */
 
 /** A 2D point in a panel's own units (for example NDC, or pixels). */
@@ -117,10 +121,10 @@ const fit = (points: readonly P2[], pad = 0.15): PicturePanel["bounds"] => {
 
 const line = (a: P2, b: P2, stroke: string, width = 1, dashed = false): Shape => ({ kind: "path", points: [a, b], stroke, width, dashed });
 
-/** Wireframes of every object, with positions picked from one space by `pick`. */
+/** Wireframe of the current draw call's object, with positions picked from one space by `pick`. */
 const wireframes = (trace: Trace, state: JourneyState, pick: (v: Trace["vertices"][string][number]) => P2): Shape[] => {
   const colors = objectColors(trace);
-  return trace.scene.objects.flatMap((o) => {
+  return [drawCallObject(trace.scene, state)].flatMap((o) => {
     const pts = trace.vertices[o.id].map(pick);
     const selected = o.id === state.selectedObjectId;
     return meshEdges(o.mesh.indices).map(([a, b]) => line(pts[a], pts[b], css(colors[o.id], selected ? 1 : 0.75), selected ? 2 : 1));
@@ -138,8 +142,16 @@ const ndcBox = (): Shape => ({
   width: 1.5,
 });
 
-const toRgba = (colors: readonly Color[]) =>
-  colors.flatMap((c) => [...c.map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255)), 255]);
+/** Darken a colour, for showing earlier draw calls' pixels behind the current one. */
+const dim = (c: Color, k = 0.35): Color => [c[0] * k, c[1] * k, c[2] * k];
+
+/** A depth buffer as greys: lighter is nearer, black where nothing was drawn. */
+const depthPicture = (fb: Trace["framebuffer"]): Color[] =>
+  fb.depth.map((d, i) => {
+    if (fb.writer[i] < 0) return [0, 0, 0];
+    const v = 1 - d ** 8 * 0.85; // depth bunches up near 1, so spread it out to be visible
+    return [v, v, v];
+  });
 
 /** Faint lines between pixels, so single pixels can be counted. */
 const pixelGrid = (width: number, height: number): Shape[] => [
@@ -147,29 +159,8 @@ const pixelGrid = (width: number, height: number): Shape[] => [
   ...Array.from({ length: height + 1 }, (_, j) => line([0, j], [width, j], GRID)),
 ];
 
-const FOLLOW = "#ff8a3d";
-
-/** The followed vertex's marker: an orange dot with a pale ring, drawn on top. */
-const marker = (at: P2): Shape[] => [
-  { kind: "dot", at, color: "rgba(255, 255, 255, 0.85)", radius: 6.5 },
-  { kind: "dot", at, color: FOLLOW, radius: 4.5 },
-];
-
-/** The followed vertex's marker at a position picked by the caller, or nothing. */
-const followedMarker = (
-  trace: Trace,
-  state: JourneyState,
-  pick: (o: Trace["scene"]["objects"][number], model: Vec3, v: Trace["vertices"][string][number]) => P2 | null,
-): Shape[] => {
-  const f = state.followed;
-  const o = f && trace.scene.objects.find((ob) => ob.id === f.objectId);
-  const v = f && trace.vertices[f.objectId]?.[f.index];
-  if (!o || !v) return [];
-  const at = pick(o, v.model, v);
-  return at ? marker(at) : [];
-};
-
-const flipZ = (p: Vec3): Vec3 => [p[0], p[1], -p[2]];
+/** Highlight colour for what the matrix inspector points at. */
+const HIGHLIGHT = "#ff8a3d";
 
 /** The 12 edges of a box whose corners are numbered x * 4 + y * 2 + z (each 0 or 1). */
 const boxEdges = (): [number, number][] => {
@@ -183,15 +174,66 @@ type Builder = (trace: Trace, state: JourneyState) => Omit<StagePictureVM, "stag
 const builders: Record<StagePictureVM["stageId"], Builder> = {
   scene: (trace, state) => {
     const colors = objectColors(trace);
-    const panels = trace.scene.objects.map((o): PicturePanel => {
-      const pts = o.mesh.positions.map(oblique);
-      const axes = AXES.map(([d, c]) => line(oblique([0, 0, 0]), oblique([d[0] * 1.2, d[1] * 1.2, d[2] * 1.2]), c, 1.5));
+    const { camera } = trace.scene;
+    const shapes: Shape[] = AXES.map(([d, c]) => line(oblique([0, 0, 0]), oblique([d[0] * 1.5, d[1] * 1.5, d[2] * 1.5]), c, 1.5));
+    for (const o of trace.scene.objects) {
+      const pts = trace.vertices[o.id].map((v) => oblique(v.world));
       const selected = o.id === state.selectedObjectId;
-      const edges = meshEdges(o.mesh.indices).map(([a, b]) => line(pts[a], pts[b], css(colors[o.id]), selected ? 2 : 1));
-      const follow = state.followed?.objectId === o.id ? followedMarker(trace, state, (_, p) => oblique(p)) : [];
-      return { label: o.name, bounds: fit([...pts, ...axes.flatMap((s) => (s.kind === "path" ? s.points : []))]), yDown: false, shapes: [...axes, ...edges, ...follow] };
-    });
-    return { panels, caption: "Each object on its own, centred on its own origin (red x, green y, blue z)." };
+      shapes.push(...meshEdges(o.mesh.indices).map(([a, b]) => line(pts[a], pts[b], css(colors[o.id], selected ? 1 : 0.8), selected ? 2 : 1)));
+    }
+    // The camera and the near end of its view pyramid.
+    const f = frustumCorners(camera);
+    const apex = oblique(f.apex);
+    const near = f.near.map(oblique);
+    shapes.push(...near.map((p) => line(apex, p, FRAME, 1, true)), { kind: "path", points: near, closed: true, stroke: FRAME, width: 1.5 });
+    shapes.push({ kind: "dot", at: apex, color: FRAME, radius: 5 }, { kind: "text", at: apex, text: "  camera", color: FRAME });
+
+    const nearby = (p: Vec3) => p.every((c) => Math.abs(c) <= 5.5);
+    const pts = Object.values(trace.vertices).flatMap((vs) => vs.filter((v) => nearby(v.world)).map((v) => oblique(v.world)));
+    const n = trace.scene.objects.length;
+    return {
+      panels: [{ label: `The whole scene: ${n} objects and a camera`, bounds: fit([...pts, apex], 0.1), yDown: false, shapes }],
+      caption: `The renderer cannot draw a scene in one go. The CPU walks it and issues one draw call per object: ${n} draw calls, each drawn on top of the last.`,
+    };
+  },
+
+  drawCall: (trace, state) => {
+    const colors = objectColors(trace);
+    const o = drawCallObject(trace.scene, state);
+    const dc = currentDrawCall(trace, state);
+    const n = trace.drawCalls.length;
+    const pts = o.mesh.positions.map(oblique);
+    const axes = AXES.map(([d, c]) => line(oblique([0, 0, 0]), oblique([d[0] * 1.2, d[1] * 1.2, d[2] * 1.2]), c, 1.5));
+    const edges = meshEdges(o.mesh.indices).map(([a, b]) => line(pts[a], pts[b], css(colors[o.id]), 1.5));
+    const mesh: PicturePanel = {
+      label: `Vertex buffer: the ${o.name.toLowerCase()} in model space`,
+      bounds: fit([...pts, ...axes.flatMap((sh) => (sh.kind === "path" ? sh.points : []))]),
+      yDown: false,
+      shapes: [...axes, ...edges],
+    };
+    const tris = o.mesh.indices.length / 3;
+    const lines: [string, string][] = [
+      [`// draw call ${dc.index + 1} of ${n}`, MUTED],
+      [`bindMesh(${o.id})`, "#e6e8ef"],
+      [`  // ${o.mesh.positions.length} vertices, ${tris} triangles`, MUTED],
+      [`uniform M = ${o.id}.model`, FRAME],
+      ["uniform V = camera.view", "#e6e8ef"],
+      ["uniform P = camera.projection", "#e6e8ef"],
+      [`draw(TRIANGLES, ${tris * 3})`, "#3ccf6e"],
+      ["", MUTED],
+      ["// Only M changes from one", MUTED],
+      ["// draw call to the next.", MUTED],
+    ];
+    const code: PicturePanel = {
+      label: "What the CPU sends to the GPU",
+      bounds: [0, 0, 18, 20],
+      yDown: true,
+      shapes: lines.map(([text, color], i): Shape => ({ kind: "text", at: [0.5, 1.5 + i * 1.8], text, color, size: 12 })),
+    };
+    return {
+      panels: [mesh, code],
+      caption: `The mesh stays in model space in GPU memory. This draw call hands it to the GPU with its own Model matrix; everything from here until its pixels are written happens to the ${o.name.toLowerCase()} alone.`,
+    };
   },
 
   model: (trace, state) => {
@@ -199,33 +241,35 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
     const colors = objectColors(trace);
     const inspected = inspectedObject(trace.scene, state);
     const shapes: Shape[] = AXES.map(([d, c]) => line(oblique([0, 0, 0]), oblique([d[0] * 2, d[1] * 2, d[2] * 2]), c, 1.5));
-    for (const o of trace.scene.objects) {
+    {
+      // Only this draw call's object is transformed; the other objects are not in this draw call.
+      const o = inspected;
       const m = modelMatrixAt(o.transform, t);
       const pts = o.mesh.positions.map((p) => oblique(transformPoint(m, p)));
-      const strong = o.id === state.selectedObjectId || o.id === inspected.id;
-      shapes.push(...meshEdges(o.mesh.indices).map(([a, b]) => line(pts[a], pts[b], css(colors[o.id], strong ? 1 : 0.6), strong ? 2 : 1)));
+      shapes.push(...meshEdges(o.mesh.indices).map(([a, b]) => line(pts[a], pts[b], css(colors[o.id]), 2)));
     }
     // Hovering the matrix inspector shows what that part of M does to the inspected object.
     const m = modelMatrixAt(inspected.transform, t);
     const origin = transformPoint(m, [0, 0, 0]);
     if (state.hoveredMatrixGroup === "translation") {
-      shapes.push(line(oblique([0, 0, 0]), oblique(origin), FOLLOW, 2.5, true), { kind: "dot", at: oblique(origin), color: FOLLOW, radius: 4 });
+      shapes.push(line(oblique([0, 0, 0]), oblique(origin), HIGHLIGHT, 2.5, true), { kind: "dot", at: oblique(origin), color: HIGHLIGHT, radius: 4 });
     }
     if (state.hoveredMatrixGroup === "linear") {
       AXES.forEach(([, c], i) => shapes.push(line(oblique(origin), oblique(transformPoint(m, [i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0])), c, 3)));
     }
     shapes.push({ kind: "dot", at: oblique(trace.scene.camera.position), color: FRAME, radius: 5 }, { kind: "text", at: oblique(trace.scene.camera.position), text: "  camera", color: FRAME });
-    shapes.push(...followedMarker(trace, state, (o, p) => oblique(transformPoint(modelMatrixAt(o.transform, t), p))));
 
-    // Frame the finished scene and the camera; the big ground plane may run off the edges.
+    // Frame the object's start and end and the camera, so the view stays still while it plays.
+    // The big ground plane may run off the edges.
     const near = (p: Vec3) => p.every((c) => Math.abs(c) <= 5.5);
-    const pts = Object.values(trace.vertices).flatMap((vs) => vs.filter((v) => near(v.world)).map((v) => oblique(v.world)));
+    const pts = trace.vertices[inspected.id].flatMap((v) => [v.world, v.model]).filter(near).map(oblique);
     const phase = MODEL_PHASES[activePhase(MODEL_PHASES, t)].name;
+    const name = `The ${inspected.name.toLowerCase()}`;
     const caption =
       t >= 1
-        ? "Every object scaled, turned and moved into one shared world."
-        : { Scale: "Scaling: each object grows or shrinks around its own origin.", Rotate: "Rotating: each object turns around its own origin.", Translate: "Translating: each object slides from the origin to its place in the world." }[phase]!;
-    return { panels: [{ label: "World space", bounds: fit([...pts, oblique(trace.scene.camera.position)], 0.1), yDown: false, shapes }], caption };
+        ? `${name} is scaled, turned and moved to its place in the world.`
+        : { Scale: `Scaling: ${name.toLowerCase()} grows or shrinks around its own origin.`, Rotate: `Rotating: ${name.toLowerCase()} turns around its own origin.`, Translate: `Translating: ${name.toLowerCase()} slides from the origin to its place in the world.` }[phase]!;
+    return { panels: [{ label: `World space: the ${inspected.name.toLowerCase()} only`, bounds: fit([...pts, oblique(trace.scene.camera.position)], 0.1), yDown: false, shapes }], caption };
   },
 
   view: (trace, state) => {
@@ -254,7 +298,6 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
         ...origin(pick),
         ...wireframes(trace, state, (vx) => pick(toEye(vx.world))),
         ...frustum(pick),
-        ...followedMarker(trace, state, (_, __, vx) => pick(toEye(vx.world))),
       ],
     });
     const t = state.scrub;
@@ -277,37 +320,33 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
     const { camera } = trace.scene;
     const t = state.scrub;
     const q = projectionMatrixAt(camera, t);
-    // Where a camera-space point is drawn: through the blended matrix, then divided by w.
-    // Depth points away from the viewer in both spaces, so the picture never turns inside out.
+    // Where a camera-space point is drawn: through the blended matrix, x, y and z as they are
+    // (w set aside: the divide is step 8). Depth points away from the viewer in both spaces.
     const draw = (eye: Vec3): P2 | null => {
       const c = transform(q, toPoint4(eye));
-      return c[3] > 0.05 ? oblique([c[0] / c[3], c[1] / c[3], -c[2] / c[3]]) : null;
+      return oblique([c[0], c[1], -c[2]]);
     };
     const seg = (a: P2 | null, b: P2 | null, stroke: string, width = 1, dashed = false): Shape[] => (a && b ? [line(a, b, stroke, width, dashed)] : []);
 
     const colors = objectColors(trace);
     const shapes: Shape[] = [];
-    // The target: the −1..1 box everything visible ends up in.
-    const box: Vec3[] = [-1, 1].flatMap((x) => [-1, 1].flatMap((y) => [-1, 1].map((z) => [x, y, z] as Vec3)));
-    for (const [a, b] of boxEdges()) shapes.push(line(oblique(flipZ(box[a])), oblique(flipZ(box[b])), "rgba(245, 185, 66, 0.35)", 1, true));
-    // The frustum in camera space, squashed by the same matrix.
+    // The frustum in camera space, stretched by the same matrix (its tip stays at the camera).
     const h = (d: number) => Math.tan((camera.fovYDeg * Math.PI) / 360) * d;
     const corners: Vec3[] = [camera.near, camera.far].flatMap((d) => [-1, 1].flatMap((sx) => [-1, 1].map((sy) => [sx * h(d) * camera.aspect, sy * h(d), -d] as Vec3)));
     // boxEdges() uses index = x * 4 + y * 2 + z; match it with depth as the last axis.
     const frustumPt = (i: number) => corners[(i & 1) * 4 + ((i >> 2) & 1) * 2 + ((i >> 1) & 1)];
     for (const [a, b] of boxEdges()) shapes.push(...seg(draw(frustumPt(a)), draw(frustumPt(b)), FRAME, 1.5));
-    for (const o of trace.scene.objects) {
+    for (const c of corners.slice(0, 4)) shapes.push(...seg(draw([0, 0, 0]), draw(c), FRAME, 1, true));
+    const o = drawCallObject(trace.scene, state);
+    {
       const pts = trace.vertices[o.id].map((v) => draw(v.eye));
-      const strong = o.id === state.selectedObjectId;
-      for (const [a, b] of meshEdges(o.mesh.indices)) shapes.push(...seg(pts[a], pts[b], css(colors[o.id], strong ? 1 : 0.75), strong ? 2 : 1));
+      for (const [a, b] of meshEdges(o.mesh.indices)) shapes.push(...seg(pts[a], pts[b], css(colors[o.id]), 1.5));
     }
-    const fv = state.followed && trace.vertices[state.followed.objectId]?.[state.followed.index];
-    const fp = fv ? draw(fv.eye) : null;
-    if (fp) shapes.push(...marker(fp));
 
     // Frame the objects (not the far end of the frustum) at the start, and the box at the end.
-    const start = Object.values(trace.vertices).flatMap((vs) => vs.filter((v) => v.eye[2] < -0.2 && v.eye[2] > -9 && Math.abs(v.eye[0]) < 6).map((v) => oblique([v.eye[0], v.eye[1], v.eye[2]])));
-    const [b0, b1] = [fit([...start, oblique([0, 0, 0])], 0.1), fit(box.map((p) => oblique(p)), 0.25)];
+    const start = [trace.vertices[o.id]].flatMap((vs) => vs.filter((v) => v.eye[2] < -0.2 && v.eye[2] > -9 && Math.abs(v.eye[0]) < 6).map((v) => oblique([v.eye[0], v.eye[1], v.eye[2]])));
+    const end = trace.vertices[o.id].map((v) => draw(v.eye)).filter((p): p is P2 => p !== null);
+    const [b0, b1] = [fit([...start, oblique([0, 0, 0])], 0.1), fit([...end, draw([0, 0, 0])!], 0.15)];
     const k = t * t * (3 - 2 * t);
     const bounds = b0.map((v, i) => v + (b1[i] - v) * k) as unknown as PicturePanel["bounds"];
 
@@ -325,48 +364,48 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
           const c = transform(q, toPoint4(v.eye));
           return [c[0], c[3]];
         }),
-        ...(fv ? marker(((c) => [c[0], c[3]] as P2)(transform(q, toPoint4(fv.eye)))) : []),
       ],
     };
     return {
-      panels: [{ label: "Frustum squashing into a box (shown after ÷ w)", bounds, yDown: false, shapes }, xw],
+      panels: [{ label: "Frustum stretched into clip space (x, y, z; w set aside)", bounds, yDown: false, shapes }, xw],
       caption:
         t >= 1
-          ? "Clip space: w now holds the distance ahead, and dividing by it squashes the frustum into the −1..1 box."
-          : "The matrix blends into P: w grows from 1 to the distance ahead, and the frustum squashes into a box.",
+          ? "Clip space: the frustum's sides now slope at 45° (x = ±w, y = ±w) and w holds the distance ahead. Nothing has shrunk yet: that is the divide, step 8."
+          : "The matrix blends into P: x and y stretch so the sides slope at 45°, z is remapped, and w grows from 1 to the distance ahead.",
     };
   },
   vertexShader: (trace, state) => {
-    const dots: Shape[] = Object.values(trace.vertices).flatMap((vs) =>
+    const o = drawCallObject(trace.scene, state);
+    const dots: Shape[] = [trace.vertices[o.id]].flatMap((vs) =>
       vs.flatMap((v) => {
         const p = ndcXY(v.clip);
         return p ? [{ kind: "dot", at: p, color: css(v.varyings.color), radius: 3 } as Shape] : [];
       }),
     );
-    const count = Object.values(trace.vertices).reduce((s, v) => s + v.length, 0);
+    const count = trace.vertices[o.id].length;
     return {
       panels: [
         {
-          label: "Where every vertex lands",
+          label: `Where each of the ${o.name.toLowerCase()}'s vertices lands`,
           bounds: [-1.6, -1.6, 1.6, 1.6],
           yDown: false,
           shapes: [
             ndcBox(),
             ...dots,
-            ...followedMarker(trace, state, (_, __, v) => ndcXY(v.clip)),
             { kind: "text", at: [-1.55, 1.5], text: "gl_Position = P · V · M · position;", color: FRAME, size: 13 },
-            { kind: "text", at: [-1.55, 1.36], text: `run ${count} times, once per vertex`, color: MUTED },
+            { kind: "text", at: [-1.55, 1.36], text: `run ${count} times, once per vertex, all in parallel`, color: MUTED },
           ],
         },
       ],
-      caption: "Stages 1 to 3 are one small program, the vertex shader, run once for every vertex. Dots use each vertex's colour.",
+      caption: `Stages 2 to 4 are really this one line of the vertex shader. The GPU never stores the world-space or camera-space positions: it goes straight from model space to clip space. Dots use each vertex's colour.`,
     };
   },
 
-  assembly: (trace) => {
+  assembly: (trace, state) => {
     const colors = objectColors(trace);
     const shapes: Shape[] = [ndcBox()];
-    for (const t of trace.triangles) {
+    const triangles = slice(trace.triangles, currentDrawCall(trace, state).triangles);
+    for (const t of triangles) {
       const pts = t.vertices.map((i) => ndcXY(trace.vertices[t.objectId][i].clip));
       if (pts.some((p) => p === null)) continue;
       shapes.push({
@@ -378,18 +417,19 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
         dashed: t.culled,
       });
     }
-    const culled = trace.triangles.filter((t) => t.culled).length;
+    const culled = triangles.filter((t) => t.culled).length;
     return {
       panels: [{ label: "Triangles (grey dashed = facing away, culled)", bounds: [-1.6, -1.4, 1.6, 1.4], yDown: false, shapes }],
-      caption: `${trace.triangles.length} triangles built from the index buffer; ${culled} face away from the camera and are dropped.`,
+      caption: `${triangles.length} triangles built from the ${drawCallObject(trace.scene, state).name.toLowerCase()}'s index buffer; ${culled} face away from the camera and are dropped.`,
     };
   },
 
-  clipping: (trace) => {
+  clipping: (trace, state) => {
     const colors = objectColors(trace);
     const shapes: Shape[] = [ndcBox()];
     const dots: Shape[] = [];
-    for (const c of trace.clipped) {
+    const clipped = slice(trace.clipped, currentDrawCall(trace, state).clipped);
+    for (const c of clipped) {
       const tri = trace.triangles[c.triangleId];
       const original = tri.vertices.map((i) => ndcXY(trace.vertices[c.objectId][i].clip));
       if (c.status === "outside") {
@@ -411,17 +451,17 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
         if (v.origin.kind === "intersection") dots.push({ kind: "dot", at: poly[i], color: FRAME, radius: 3 });
       });
     }
-    const n = (s: string) => trace.clipped.filter((c) => c.status === s).length;
+    const n = (s: string) => clipped.filter((c) => c.status === s).length;
     return {
       panels: [{ label: "Clipped against the view volume (yellow dots = new vertices)", bounds: [-2.2, -2, 2.2, 2], yDown: false, shapes: [...shapes, ...dots] }],
       caption: `${n("inside")} triangles fully inside, ${n("clipped")} cut at the edges (outlined yellow), ${n("outside")} thrown away (red dashed).`,
     };
   },
 
-  divide: (trace) => {
+  divide: (trace, state) => {
     const colors = objectColors(trace);
     const tris = (pick: (v: Vec3) => P2): Shape[] =>
-      trace.screenTriangles.map((t) => ({
+      slice(trace.screenTriangles, currentDrawCall(trace, state).screenTriangles).map((t) => ({
         kind: "path",
         points: t.vertices.map((v) => pick(v.ndc)),
         closed: true,
@@ -433,7 +473,7 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
         { label: "NDC from the front (x, y)", bounds: [-1.2, -1.2, 1.2, 1.2], yDown: false, shapes: [ndcBox(), ...tris((p) => [p[0], p[1]])] },
         { label: "NDC from above (x, z: −1 near, 1 far)", bounds: [-1.2, -1.2, 1.2, 1.2], yDown: false, shapes: [ndcBox(), ...tris((p) => [p[0], p[2]])] },
       ],
-      caption: "x, y and z divided by w: everything visible now fits in the −1..1 cube, and far things have shrunk.",
+      caption: "x, y and z divided by w: the 45° pyramid squashes into the −1..1 cube, and far things shrink. This is where perspective happens.",
     };
   },
 
@@ -449,15 +489,9 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
           shapes: [
             ...pixelGrid(width, height),
             { kind: "path", points: [[0, 0], [width, 0], [width, height], [0, height]], closed: true, stroke: FRAME, width: 1.5 },
-            ...trace.screenTriangles.map(
+            ...slice(trace.screenTriangles, currentDrawCall(trace, state).screenTriangles).map(
               (t): Shape => ({ kind: "path", points: t.vertices.map((v) => [v.screen[0], v.screen[1]] as P2), closed: true, stroke: css(colors[t.objectId]) }),
             ),
-            ...followedMarker(trace, state, (_, __, v) => {
-              const c = v.clip;
-              if (c[3] <= 1e-6) return null;
-              const p = toScreen([c[0] / c[3], c[1] / c[3], c[2] / c[3]], width, height);
-              return [p[0], p[1]];
-            }),
           ],
         },
       ],
@@ -465,46 +499,78 @@ const builders: Record<StagePictureVM["stageId"], Builder> = {
     };
   },
 
-  rasterize: (trace) => {
+  rasterize: (trace, state) => {
     const { width, height } = trace.scene.frame;
     const colors = objectColors(trace);
-    const cover: Color[] = Array.from({ length: width * height }, () => trace.scene.background);
-    for (const f of trace.fragments) cover[f.y * width + f.x] = colors[f.objectId].map((v) => v * 0.7) as unknown as Color;
+    const dc = currentDrawCall(trace, state);
+    const fragments = slice(trace.fragments, dc.fragments);
+    // Earlier draw calls' pixels, dimmed, under this draw call's fragments.
+    const cover: Color[] = dc.before.color.map((c) => dim(c));
+    for (const f of fragments) cover[f.y * width + f.x] = colors[f.objectId].map((v) => v * 0.8) as unknown as Color;
     return {
       panels: [
         {
-          label: "Pixels whose centre a triangle covers",
+          label: "Pixels whose centre a triangle covers (earlier draw calls dimmed)",
           bounds: [-1, -1, width + 1, height + 1],
           yDown: true,
           shapes: [
             { kind: "pixels", width, height, rgba: toRgba(cover) },
             ...pixelGrid(width, height),
-            ...trace.screenTriangles.map(
-              (t): Shape => ({ kind: "path", points: t.vertices.map((v) => [v.screen[0], v.screen[1]] as P2), closed: true, stroke: "rgba(255, 255, 255, 0.35)" }),
+            ...slice(trace.screenTriangles, dc.screenTriangles).map(
+              (t): Shape => ({ kind: "path", points: t.vertices.map((v) => [v.screen[0], v.screen[1]] as P2), closed: true, stroke: "rgba(255, 255, 255, 0.45)" }),
             ),
           ],
         },
       ],
-      caption: `${trace.fragments.length} fragments: one for every pixel centre inside a triangle, tinted by object.`,
+      caption: `${fragments.length} fragments for the ${drawCallObject(trace.scene, state).name.toLowerCase()}: one for every pixel centre inside one of its triangles.`,
     };
   },
 
-  fragment: (trace) => {
+  depthTest: (trace, state) => {
     const { width, height } = trace.scene.frame;
-    const lastDrawn: Color[] = Array.from({ length: width * height }, () => trace.scene.background);
-    for (const f of trace.fragments) lastDrawn[f.y * width + f.x] = trace.shaded[f.id].color;
-    const depth: Color[] = trace.framebuffer.depth.map((d, i) => {
-      if (trace.framebuffer.writer[i] < 0) return [0, 0, 0];
-      const v = 1 - d ** 8 * 0.85; // depth bunches up near 1, so spread it out to be visible
-      return [v, v, v];
-    });
-    const hidden = trace.depthTests.filter((d) => !d.passed).length;
+    const colors = objectColors(trace);
+    const dc = currentDrawCall(trace, state);
+    const name = drawCallObject(trace.scene, state).name.toLowerCase();
+    const tests = slice(trace.depthTests, dc.fragments);
+    // Kept fragments in the object's colour, rejected ones in red, over the dimmed frame so far.
+    const pic: Color[] = dc.before.color.map((c) => dim(c));
+    const passedAt = new Set<number>();
+    for (const t of tests) {
+      const f = trace.fragments[t.fragmentId];
+      const i = f.y * width + f.x;
+      if (t.passed) passedAt.add(i);
+      pic[i] = passedAt.has(i) ? (colors[f.objectId].map((v) => v * 0.8) as unknown as Color) : REJECTED;
+    }
+    const passed = tests.filter((d) => d.passed).length;
+    const hidden = tests.length - passed;
     return {
       panels: [
-        { label: "Shaded, no depth test (last drawn wins)", bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(lastDrawn) }] },
-        { label: "Depth buffer (lighter = nearer)", bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(depth) }] },
+        { label: `Depth test for the ${name}: kept, rejected (red)`, bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(pic) }] },
+        { label: "Depth buffer after (lighter = nearer)", bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(depthPicture(dc.after)) }] },
       ],
-      caption: `Every fragment gets a colour from the fragment shader; the depth test hides ${hidden} that are behind something already drawn.`,
+      caption: `${tests.length} fragments tested before shading. ${passed} were nearer than what the depth buffer held and go on to the fragment shader; ${hidden} were behind something already there and were thrown away without being shaded.`,
+    };
+  },
+
+  fragment: (trace, state) => {
+    const { width, height } = trace.scene.frame;
+    const dc = currentDrawCall(trace, state);
+    const name = drawCallObject(trace.scene, state).name.toLowerCase();
+    const shaded = slice(trace.shaded, dc.fragments).filter((s) => s !== null);
+    // The fragment shader's colours, on top of the dimmed frame so far.
+    const shadedPic: Color[] = dc.before.color.map((c) => dim(c));
+    for (const s of shaded) {
+      const f = trace.fragments[s.fragmentId];
+      shadedPic[f.y * width + f.x] = s.color;
+    }
+    const rejected = dc.fragments.end - dc.fragments.start - shaded.length;
+    const n = trace.drawCalls.length;
+    return {
+      panels: [
+        { label: `Shaded: only the ${name}'s survivors`, bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(shadedPic) }] },
+        { label: `Framebuffer after draw call ${dc.index + 1} of ${n}`, bounds: [0, 0, width, height], yDown: true, shapes: [{ kind: "pixels", width, height, rgba: toRgba(dc.after.color) }] },
+      ],
+      caption: `${shaded.length} fragments shaded and written to the framebuffer. The ${rejected} rejected by the early depth test were never shaded.`,
     };
   },
 

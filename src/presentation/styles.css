@@ -12,13 +12,14 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-#app { display: grid; grid-template-rows: auto 1fr minmax(260px, 37vh); height: 100vh; gap: 8px; padding: 8px; }
+#app { display: grid; grid-template-rows: auto 1fr; height: 100vh; gap: 8px; padding: 8px; }
 
-.topbar { display: flex; align-items: center; gap: 16px; }
+/* One rail: scene, draw calls (the current one open, holding its stages), final frame; then Back/Next */
+.topbar { display: flex; align-items: center; gap: 16px; padding: 6px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
 .brand { font-weight: 600; white-space: nowrap; }
-.timeline { display: flex; gap: 12px; flex: 1; overflow-x: auto; }
-.chapter { display: flex; flex-direction: column; gap: 4px; }
-.chapter-title { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.rail { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 0; }
+.timeline { display: flex; gap: 8px; }
+.chapter { display: flex; }
 .chapter-stages { display: flex; gap: 3px; }
 .stage-dot {
   border: 1px solid var(--border); background: var(--panel); color: var(--muted);
@@ -27,7 +28,8 @@ html, body { margin: 0; height: 100%; }
 .stage-dot.done { border-color: var(--done); color: var(--text); }
 .stage-dot.current { background: var(--accent); border-color: var(--accent); color: #1a1a1a; font-weight: 600; }
 .stepper { display: flex; align-items: center; gap: 8px; }
-.stage-label { font-size: 13px; color: var(--muted); min-width: 86px; text-align: center; }
+button.primary { background: var(--done); border-color: var(--done); color: #0b1020; font-weight: 600; }
+button.primary:disabled { background: var(--panel); border-color: var(--border); color: var(--text); }
 button {
   background: var(--panel); color: var(--text); border: 1px solid var(--border);
   border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit;
@@ -40,6 +42,9 @@ button:disabled { opacity: 0.4; cursor: default; }
 .hint { font-weight: 400; color: var(--muted); margin-left: 8px; }
 .canvas-host { flex: 1; min-height: 0; position: relative; }
 .canvas-host canvas { display: block; }
+/* The finished CPU frame, over the 3D view at the final stage: as large as fits, crisp pixels. */
+.canvas-host canvas.final-frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; background: #000; z-index: 1; }
+.canvas-host canvas.final-frame[hidden] { display: none; }
 .stage-host { display: flex; gap: 8px; background: #0c0d11; }
 .stage-picture { flex: 1; min-width: 0; position: relative; }
 .stage-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -76,7 +81,6 @@ button:disabled { opacity: 0.4; cursor: default; }
 .debug-frame { width: 192px; height: 144px; image-rendering: pixelated; border: 1px solid var(--border); }
 
 /* Milestone 4: transformations chapter */
-:root { --follow: #ff8a3d; }
 .space-tag { font-weight: 500; font-size: 12px; color: var(--accent); margin-left: 6px; }
 .scrub-bar { display: flex; align-items: center; gap: 12px; padding: 8px 12px 10px; border-top: 1px solid var(--border); }
 .scrub-bar[hidden] { display: none; }
@@ -107,23 +111,42 @@ button:disabled { opacity: 0.4; cursor: default; }
 .matrix-note { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 4px 0 6px; min-height: 2.9em; }
 .matrix-product { font-family: ui-monospace, Menlo, monospace; font-size: 12px; margin-bottom: 8px; }
 .matrix-product[hidden] { display: none; }
-.follow-dot { color: var(--follow); }
 .object-controls h4 { margin: 6px 0; font-size: 12px; font-weight: 600; }
 .object-controls label { display: grid; grid-template-columns: 64px 1fr 52px; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 .object-controls label > span:last-child { text-align: right; color: var(--text); font-family: ui-monospace, Menlo, monospace; }
 .object-controls input { accent-color: var(--accent); }
 .object-controls button { margin-top: 6px; font-size: 12px; padding: 4px 10px; }
 
-.followed { padding: 12px; overflow: auto; display: block; }
-.followed h3 { margin: 0; font-size: 14px; }
-.followed .empty { color: var(--muted); font-size: 12px; }
-.follow-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 button.small { font-size: 11px; padding: 3px 8px; }
-.follow-table { border-collapse: collapse; width: 100%; font-family: ui-monospace, "Cascadia Code", Menlo, monospace; font-size: 12px; }
-.follow-table th { text-align: left; font-weight: 500; color: var(--muted); padding: 4px 8px 4px 0; width: 64px; }
-.follow-table td { padding: 4px 0; }
-.follow-table tr { border-top: 1px solid var(--border); }
-.follow-table tr.current { background: rgba(245, 185, 66, 0.12); }
-.follow-table tr.current th, .follow-table tr.current td { color: var(--text); font-weight: 600; }
-.follow-table tr.future td { color: var(--muted); }
-.follow-note { font-size: 12px; margin: 6px 0 0; color: var(--text); }
+
+/* Layout: world view on the left, full height; stage view and explanation stacked on the right */
+.views { grid-template-columns: 1.7fr 1fr; }
+.world-panel { min-height: 0; }
+.right-column { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.right-column .stage-panel { flex: 3 1 0; }
+.right-column .explanation { flex: 2 1 0; overflow: auto; }
+
+/* Draw calls: the frame-level steps above the pipeline stages */
+.stage-dot.loop { border-bottom: 2px solid rgba(79, 140, 255, 0.55); }
+.stage-dot.current.loop { border-bottom-color: #1a1a1a; }
+.drawcall-chip { overflow: hidden; text-overflow: clip; font-size: 13px; padding: 5px 12px; border-radius: 999px; color: var(--muted); white-space: nowrap; }
+.drawcall-chip.done { border-color: var(--done); color: var(--text); }
+.drawcall-chip.current { background: var(--accent); border-color: var(--accent); color: #1a1a1a; font-weight: 600; }
+.drawcall-link { width: 12px; height: 2px; background: var(--border); flex-shrink: 0; }
+.drawcall-open { overflow: hidden; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 3px 4px 3px 12px; border: 2px solid var(--accent); border-radius: 999px; background: rgba(245, 185, 66, 0.08); }
+.drawcall-open-name { font-size: 13px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+/* The frame so far, in a corner of the world view */
+.frame-pip { position: absolute; right: 10px; bottom: 10px; margin: 0; padding: 6px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; z-index: 2; pointer-events: none; }
+.frame-pip[hidden] { display: none; }
+.drawcall-frame { width: 128px; height: 96px; image-rendering: pixelated; display: block; }
+.drawcall-frame-label { font-size: 11px; color: var(--muted); max-width: 128px; }
+/* Narrower windows: the rail needs the room more than the title does. */
+@media (max-width: 1450px) { .brand { display: none; } }
+
+/* The stage buttons' hover popup */
+.stage-tip { position: fixed; z-index: 50; width: 280px; padding: 10px 12px; background: #232736; color: var(--text); border: 1px solid #3a4052; border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); pointer-events: none; }
+.stage-tip[hidden] { display: none; }
+.stage-tip::before { content: ""; position: absolute; top: -6px; left: calc(var(--arrow-x, 50%) - 6px); width: 10px; height: 10px; background: #232736; border-left: 1px solid #3a4052; border-top: 1px solid #3a4052; transform: rotate(45deg); }
+.stage-tip-heading { font-size: 14px; font-weight: 600; }
+.stage-tip-meta { font-size: 12px; color: var(--accent); margin-top: 2px; }
+.stage-tip-summary { font-size: 13px; line-height: 1.45; color: #c3c8d6; margin: 6px 0 0; }

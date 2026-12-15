@@ -1,23 +1,16 @@
 import "./styles.css";
-import { cameraWorldMatrix, defaultScene, projectionMatrix, runPipeline, viewMatrix, type Trace } from "../core";
+import { cameraWorldMatrix, defaultScene, isDrawCallStage, projectionMatrix, runPipeline, viewMatrix, type Trace } from "../core";
 import { createJourney } from "../journey";
 import {
-  cameraControlsViewModel,
-  debugDumpViewModel,
+  drawCallQueueViewModel,
   explanationViewModel,
-  followedVertexViewModel,
-  matrixInspectorViewModel,
   scrubViewModel,
   stagePictureViewModel,
   timelineViewModel,
-  vertexTableViewModel,
   worldViewModel,
 } from "../viewmodels";
-import { createCameraControls } from "./panels/cameraControls";
-import { renderDebugDump } from "./panels/debugDump";
-import { renderExplanation, renderVertexTable } from "./panels/explanation";
-import { renderFollowedVertex } from "./panels/followedVertex";
-import { createMatrixInspector } from "./panels/matrixInspector";
+import { createDrawCallQueue } from "./panels/drawCallQueue";
+import { renderExplanation } from "./panels/explanation";
 import { createScrubBar } from "./panels/scrubBar";
 import { bindStepper, renderTimeline, updateStepper } from "./panels/timeline";
 import { StageCanvas } from "./stage/stageCanvas";
@@ -28,19 +21,17 @@ import { WorldView } from "./world/worldView";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const journey = createJourney(defaultScene);
-// Start by following the pyramid's tip, so the vertex panel has something to show straight away.
-journey.followVertex({ objectId: "pyramid", index: 2 });
 
 const graph = new SceneGraph(worldViewModel(journey.currentScene(), journey.getState()));
-const worldView = new WorldView($("world-view"), graph, (hit) =>
-  hit ? journey.pickVertex({ objectId: hit.objectId, index: hit.vertex }) : journey.selectObject(null),
-);
+const worldView = new WorldView($("world-view"), graph);
 const preview = new CameraPreview($("gpu-preview"), graph, defaultScene.camera.aspect);
 const stageCanvas = new StageCanvas($("stage-picture"));
-const updateCameraControls = createCameraControls($("camera-controls"), journey);
 const updateScrubBar = createScrubBar($("scrub-bar"), journey);
-const updateMatrixInspector = createMatrixInspector($("inspector"), journey);
-const [back, next, label] = [$<HTMLButtonElement>("back"), $<HTMLButtonElement>("next"), $("stage-label")];
+// The stage buttons live inside the open draw call in the rail, so keep hold of the element:
+// it leaves the document whenever no draw call is open.
+const timelineRoot = $("timeline");
+const updateDrawCalls = createDrawCallQueue($("draw-calls"), timelineRoot, $("frame-so-far"), journey);
+const [back, next] = [$<HTMLButtonElement>("back"), $<HTMLButtonElement>("next")];
 bindStepper(back, next, journey);
 
 // The CPU pipeline only needs re-running when the camera or an object changes.
@@ -66,39 +57,55 @@ const whenChanged = <T>(render: (vm: T) => void) => {
   show.reset = () => (last = undefined);
   return show;
 };
-const showTimeline = whenChanged((vm: ReturnType<typeof timelineViewModel>) => renderTimeline($("timeline"), vm, journey));
+const showTimeline = whenChanged((vm: ReturnType<typeof timelineViewModel>) => renderTimeline(timelineRoot, vm, journey));
 const showExplanation = whenChanged((vm: ReturnType<typeof explanationViewModel>) => renderExplanation($("explanation"), vm));
-const showVertexTable = whenChanged((vm: ReturnType<typeof vertexTableViewModel>) => renderVertexTable($("inspector"), vm));
-const showFollowed = whenChanged((vm: ReturnType<typeof followedVertexViewModel>) => renderFollowedVertex($("followed"), vm, journey));
-let debugKey: unknown[] = [];
+
+let lastViewKey: string | null = null;
+
+/** The finished CPU frame, drawn over the world view at the final stage. */
+const finalCanvas = $("final-frame") as HTMLCanvasElement;
+let finalKey: readonly number[] | null = null;
+const showFinalFrame = (frame: ReturnType<typeof worldViewModel>["finalFrame"]) => {
+  finalCanvas.hidden = frame === null;
+  if (!frame || frame.rgba === finalKey) return;
+  finalKey = frame.rgba;
+  [finalCanvas.width, finalCanvas.height] = [frame.width, frame.height];
+  finalCanvas.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(frame.rgba), frame.width, frame.height), 0, 0);
+};
 
 const render = () => {
   const state = journey.getState();
   const scene = journey.currentScene();
   const t = currentTrace();
 
-  const world = worldViewModel(scene, state);
+  const world = worldViewModel(scene, state, t);
+  // Each draw call (and the finished frame) starts from the home view, whatever the learner did to it.
+  const viewKey = `${state.drawCall}:${isDrawCallStage(state.stageIndex)}`;
+  if (lastViewKey !== null && viewKey !== lastViewKey) {
+    worldView.setScreenFit(null);
+    worldView.resetView();
+  }
+  lastViewKey = viewKey;
   graph.update(world);
+  worldView.setFocus(world.focus);
+  worldView.setScreenFit(world.screen && { amount: world.screen.amount, halfX: world.screen.halfX, halfY: world.screen.halfY });
   worldView.requestRender();
+  showFinalFrame(world.finalFrame);
   $("world-space").textContent = world.spaceName;
+  $("world-hint").textContent = world.finalFrame
+    ? "what our CPU pipeline wrote, one square per pixel"
+    : world.screen && world.screen.amount >= 1
+      ? "orthographic, seen straight on: rotation is locked for the pixel steps"
+      : "drag to orbit · scroll to zoom";
   preview.setMatrices(cameraWorldMatrix(scene.camera), viewMatrix(scene.camera), projectionMatrix(scene.camera));
 
-  const timeline = timelineViewModel(state);
+  const timeline = timelineViewModel(state, scene);
   showTimeline(timeline);
-  updateStepper(back, next, label, timeline);
-  showExplanation(explanationViewModel(state));
-  // Stages 1 to 4 show the live matrix; the others keep the vertex list.
-  if (updateMatrixInspector(matrixInspectorViewModel(t, state))) showVertexTable.reset();
-  else showVertexTable(vertexTableViewModel(scene, state));
-  showFollowed(followedVertexViewModel(t, state));
-  updateCameraControls(cameraControlsViewModel(state));
+  updateStepper(back, next, timeline);
+  showExplanation(explanationViewModel(state, scene));
   updateScrubBar(scrubViewModel(state));
 
-  const dk = [t, state.selectedObjectId];
-  if (dk.some((k, i) => k !== debugKey[i])) {
-    debugKey = dk;
-    renderDebugDump($("debug-dump"), debugDumpViewModel(t, state));
-  }
+  updateDrawCalls(drawCallQueueViewModel(t, state));
   const picture = stagePictureViewModel(t, state);
   stageCanvas.update(picture);
   $("gpu-preview").hidden = !picture.showGpuPreview;

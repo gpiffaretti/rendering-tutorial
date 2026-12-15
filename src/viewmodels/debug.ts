@@ -32,7 +32,8 @@ export const debugDumpViewModel = (trace: Trace, state: JourneyState): DebugDump
     divide: `${trace.screenTriangles.length} triangles divided by w`,
     viewport: `${trace.screenTriangles.length} triangles on a ${trace.scene.frame.width}×${trace.scene.frame.height} grid`,
     rasterize: `${trace.fragments.length} fragments`,
-    fragment: `${trace.shaded.length} shaded, ${passed} passed the depth test, ${trace.depthTests.length - passed} hidden`,
+    depthTest: `${passed} passed the early depth test, ${trace.depthTests.length - passed} rejected before shading`,
+    fragment: `${passed} shaded and written`,
     final: `${written} of ${trace.framebuffer.color.length} pixels covered`,
   };
 

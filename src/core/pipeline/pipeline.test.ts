@@ -96,7 +96,9 @@ describe("primitive assembly and culling (5)", () => {
 
   it("culls about half of each closed object", () => {
     const culled = (id: string) => trace.triangles.filter((t) => t.objectId === id && t.culled).length;
-    expect(culled("cube")).toBe(6);
+    // A camera sees at most 3 of a cube's 6 faces (2 triangles each), so 6 to 10 of its 12 face away.
+    expect(culled("cube")).toBeGreaterThanOrEqual(6);
+    expect(culled("cube")).toBeLessThanOrEqual(10);
     expect(culled("ground")).toBe(0);
   });
 });
@@ -237,7 +239,7 @@ describe("rasterization (9)", () => {
   });
 });
 
-describe("fragment shading, depth test and final frame (10–11)", () => {
+describe("early depth test, fragment shading and final frame (10–12)", () => {
   it("shows, at every pixel, the same object three.js's raycaster hits first", () => {
     const raycaster = new THREE.Raycaster();
     let agree = 0;
@@ -278,7 +280,7 @@ describe("fragment shading, depth test and final frame (10–11)", () => {
       const nearest = Math.min(...p.fragments.map((f) => f.fragment.depth));
       expect(p.depth).toBe(nearest);
       expect(p.winner!.depth).toBe(nearest);
-      expect(p.color).toEqual(trace.shaded[p.winner!.id].color);
+      expect(p.color).toEqual(trace.shaded[p.winner!.id]!.color);
     }
   });
 
@@ -294,14 +296,23 @@ describe("fragment shading, depth test and final frame (10–11)", () => {
     }
   });
 
+  it("tests depth before shading: only fragments that pass are shaded", () => {
+    expect(trace.shaded).toHaveLength(trace.fragments.length);
+    trace.depthTests.forEach((d, i) => {
+      if (d.passed) expect(trace.shaded[i]!.fragmentId).toBe(i);
+      else expect(trace.shaded[i]).toBeNull();
+    });
+    expect(trace.depthTests.some((d) => !d.passed)).toBe(true);
+  });
+
   it("shades each kind of object with its own formula", () => {
-    const sample = (id: string) => trace.shaded[trace.fragments.find((f) => f.objectId === id)!.id];
+    const sample = (id: string) => trace.shaded.find((s) => s !== null && trace.fragments[s.fragmentId].objectId === id)!;
     expect(sample("pyramid").detail.kind).toBe("vertexColor");
     expect(sample("sphere").detail.kind).toBe("lambert");
     expect(sample("cube").detail.kind).toBe("lambert");
     expect(sample("ground").detail.kind).toBe("checker");
     // Ambient light keeps faces turned away from the light visible.
-    for (const s of trace.shaded) if (s.detail.kind !== "vertexColor") expect(s.detail.light).toBeGreaterThanOrEqual(scene.light.ambient);
+    for (const s of trace.shaded) if (s && s.detail.kind !== "vertexColor") expect(s.detail.light).toBeGreaterThanOrEqual(scene.light.ambient);
   });
 
   it("draws everything with culling off too, since the depth test hides the back faces", () => {
@@ -309,5 +320,56 @@ describe("fragment shading, depth test and final frame (10–11)", () => {
     expect(noCull.fragments.length).toBeGreaterThan(trace.fragments.length);
     const changed = noCull.framebuffer.writer.filter((w, i) => (w < 0) !== (trace.framebuffer.writer[i] < 0)).length;
     expect(changed).toBe(0);
+  });
+});
+
+describe("draw calls", () => {
+  const t = runPipeline(defaultScene);
+
+  it("issues one draw call per object, in scene order, whose slices cover the whole trace", () => {
+    expect(t.drawCalls.map((d) => d.objectId)).toEqual(defaultScene.objects.map((o) => o.id));
+    expect(t.drawCalls[0].fragments.start).toBe(0);
+    expect(t.drawCalls[t.drawCalls.length - 1].fragments.end).toBe(t.fragments.length);
+    for (const d of t.drawCalls) {
+      for (const f of t.fragments.slice(d.fragments.start, d.fragments.end)) expect(f.objectId).toBe(d.objectId);
+      for (const tri of t.triangles.slice(d.triangles.start, d.triangles.end)) expect(tri.objectId).toBe(d.objectId);
+    }
+  });
+
+  it("builds the frame up: each draw call starts from the previous one's framebuffer", () => {
+    expect(t.drawCalls[0].before.writer.every((w) => w === -1)).toBe(true);
+    for (let i = 1; i < t.drawCalls.length; i++) expect(t.drawCalls[i].before).toEqual(t.drawCalls[i - 1].after);
+    expect(t.drawCalls[t.drawCalls.length - 1].after).toEqual(t.framebuffer);
+  });
+
+  it("only changes pixels where its own fragments passed the depth test", () => {
+    for (const d of t.drawCalls) {
+      const passed = new Set(t.depthTests.slice(d.fragments.start, d.fragments.end).filter((r) => r.passed).map((r) => r.fragmentId));
+      d.after.writer.forEach((w, i) => {
+        if (w !== d.before.writer[i]) expect(passed.has(w)).toBe(true);
+      });
+    }
+  });
+});
+
+describe("the default scene's teaching moments", () => {
+  const t = runPipeline(defaultScene);
+  const dc = (id: string) => t.drawCalls.find((d) => d.objectId === id)!;
+
+  it("clipping cuts the cube at the edge of the view", () => {
+    const cube = dc("cube");
+    expect(t.clipped.slice(cube.clipped.start, cube.clipped.end).some((c) => c.status === "clipped")).toBe(true);
+  });
+
+  it("the cube, drawn first, hides part of the sphere, drawn later", () => {
+    const sphere = dc("sphere");
+    const hidden = t.depthTests.slice(sphere.fragments.start, sphere.fragments.end).filter((d) => {
+      const f = t.fragments[d.fragmentId];
+      const w = sphere.before.writer[f.y * t.framebuffer.width + f.x];
+      return !d.passed && w >= 0 && t.fragments[w].objectId === "cube";
+    }).length;
+    const visible = t.framebuffer.writer.filter((w) => w >= 0 && t.fragments[w].objectId === "sphere").length;
+    expect(hidden).toBeGreaterThan(10);
+    expect(visible).toBeGreaterThan(hidden);
   });
 });

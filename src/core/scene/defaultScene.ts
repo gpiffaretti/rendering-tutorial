@@ -18,7 +18,8 @@ export const defaultScene: Scene = {
         [0.2, 0.6, 0.86], // +Z blue
         [0.56, 0.27, 0.68], // -Z purple
       ]),
-      transform: { position: [-1.6, 0.5, 0], rotationDeg: [0, 30, 0], scale: [1, 1, 1] },
+      // Big, close to the camera and across the left edge of the view, so clipping visibly cuts it.
+      transform: { position: [-1.8, 0.9, 1.8], rotationDeg: [0, 30, 0], scale: [1.8, 1.8, 1.8] },
       shading: "flat",
     },
     {
@@ -35,7 +36,9 @@ export const defaultScene: Scene = {
       id: "sphere",
       name: "Sphere",
       mesh: sphere([0.85, 0.85, 0.9]),
-      transform: { position: [1.5, 0.7, 0.4], rotationDeg: [0, 0, 0], scale: [1.4, 1.4, 1.4] },
+      // Behind the cube from the camera's point of view, so the cube hides about a third of it:
+      // the sphere is drawn after the cube, and the depth test throws those fragments away.
+      transform: { position: [-0.9, 0.7, -0.5], rotationDeg: [0, 0, 0], scale: [1.4, 1.4, 1.4] },
       shading: "lambert",
     },
     {
@@ -53,9 +56,9 @@ export const defaultScene: Scene = {
     fovYDeg: 60,
     near: 0.5,
     far: 20,
-    aspect: 64 / 48,
+    aspect: 128 / 96,
   },
   light: { direction: [-0.4, -1, -0.6], color: [1, 1, 1], ambient: 0.2 },
-  frame: { width: 64, height: 48 },
+  frame: { width: 128, height: 96 },
   background: [0.047, 0.051, 0.067], // #0c0d11, the same as the GPU preview
 };

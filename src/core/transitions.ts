@@ -29,7 +29,21 @@ export const VIEW_PHASES: readonly TransitionPhase[] = [
   { name: "Turn to look down −Z", from: 0.5, to: 1 },
 ];
 
-export const PROJECTION_PHASES: readonly TransitionPhase[] = [{ name: "Squash the frustum", from: 0, to: 1 }];
+/**
+ * The Projection matrix alone: x and y are scaled so the frustum's sides slope at 45° (x = ±w,
+ * y = ±w), and z is remapped so the near plane lands at −near and the far plane at +far. The
+ * world view draws x, y and z as they are, with w set aside, so nothing shrinks yet.
+ */
+export const PROJECTION_PHASES: readonly TransitionPhase[] = [{ name: "Stretch the frustum", from: 0, to: 1 }];
+
+/**
+ * The perspective divide: x, y and z over w squash the 45° pyramid into the −1..1 box, with the
+ * world view held still; only then does the view zoom in on the (small) box.
+ */
+export const DIVIDE_PHASES: readonly TransitionPhase[] = [
+  { name: "Divide by w", from: 0, to: 0.6 },
+  { name: "Zoom in", from: 0.6, to: 1 },
+];
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => v * v * (3 - 2 * v);
@@ -117,8 +131,15 @@ export const projectionMatrixAt = (camera: Camera, t: number): Mat4 => {
   return DEPTH_FLIP.map((v, i) => lerp(v, target[i], p));
 };
 
-/** The matrix each transformation stage animates, keyed by stage id. */
-export const TRANSITION_STAGES = ["model", "view", "projection"] as const;
+/**
+ * The viewport transform maps NDC (−1..1) to pixels (0..width, 0..height) and depth to 0..1.
+ * It has no 4×4 matrix of its own in the pipeline, but it is a plain scale and shift, so it
+ * can be played the same way.
+ */
+export const VIEWPORT_PHASES: readonly TransitionPhase[] = [{ name: "Stretch over the pixels", from: 0, to: 1 }];
+
+/** The stages that play as a transition, keyed by stage id. */
+export const TRANSITION_STAGES = ["model", "view", "projection", "divide", "viewport"] as const;
 export type TransitionStageId = (typeof TRANSITION_STAGES)[number];
 
 export const isTransitionStage = (id: string): id is TransitionStageId =>
@@ -128,4 +149,6 @@ export const transitionPhases: Record<TransitionStageId, readonly TransitionPhas
   model: MODEL_PHASES,
   view: VIEW_PHASES,
   projection: PROJECTION_PHASES,
+  divide: DIVIDE_PHASES,
+  viewport: VIEWPORT_PHASES,
 };

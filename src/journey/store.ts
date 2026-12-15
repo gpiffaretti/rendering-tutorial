@@ -1,24 +1,21 @@
-import { isTransitionStage, STAGES, type Camera, type Scene, type Transform, type Vec3 } from "../core";
+import { DRAW_CALL_FIRST, DRAW_CALL_LAST, isDrawCallStage, isTransitionStage, stageIndexOf, STAGES, type Camera, type Scene, type Transform, type Vec3 } from "../core";
 
 export type ViewMode = "byStage" | "byObject";
 
 /** Camera settings the learner can change; everything else about the camera is fixed. */
 export type CameraSettings = Pick<Camera, "fovYDeg" | "near" | "far">;
 
-/** A vertex the learner pinned, to see it in every space. */
-export interface VertexRef {
-  readonly objectId: string;
-  readonly index: number;
-}
-
 export interface JourneyState {
   readonly stageIndex: number;
+  /**
+   * Which draw call (one per object, in scene order) the per-draw-call stages are showing.
+   * Stages outside the loop (the scene, the final frame) ignore it.
+   */
+  readonly drawCall: number;
   /** 0..1 progress through the current stage's transformation (stages 1 to 3). */
   readonly scrub: number;
   /** True while the current transformation plays by itself. */
   readonly playing: boolean;
-  /** The vertex followed through every space, if any. */
-  readonly followed: VertexRef | null;
   /** The matrix inspector's cell group under the pointer, such as "translation". */
   readonly hoveredMatrixGroup: string | null;
   /** Object transforms the learner changed, by object id; others keep the scene's. */
@@ -57,9 +54,9 @@ const clampVec = (v: Vec3, lim: { min: number; max: number }): Vec3 =>
 export const createJourney = (scene: Scene) => {
   let state: JourneyState = {
     stageIndex: 0,
+    drawCall: 0,
     scrub: 1,
     playing: false,
-    followed: null,
     hoveredMatrixGroup: null,
     objectTransforms: {},
     mode: "byStage",
@@ -71,11 +68,30 @@ export const createJourney = (scene: Scene) => {
     state = { ...state, ...patch };
     listeners.forEach((l) => l(state));
   };
+  const lastDrawCall = scene.objects.length - 1;
   /** Jumping to a stage shows its finished result; stepping forward into a transformation plays it. */
-  const goToStage = (index: number, play = false) => {
+  const goToStage = (index: number, play = false, drawCall = state.drawCall) => {
     const stageIndex = clamp(Math.round(index), 0, STAGES.length - 1);
-    const animate = play && stageIndex !== state.stageIndex && isTransitionStage(STAGES[stageIndex].id);
-    set({ stageIndex, scrub: animate ? 0 : 1, playing: animate, hoveredMatrixGroup: null });
+    const dc = clamp(Math.round(drawCall), 0, lastDrawCall);
+    const moved = stageIndex !== state.stageIndex || dc !== state.drawCall;
+    const animate = play && moved && isTransitionStage(STAGES[stageIndex].id);
+    set({ stageIndex, drawCall: dc, scrub: animate ? 0 : 1, playing: animate, hoveredMatrixGroup: null });
+  };
+  /**
+   * Next and Back walk the frame the way the renderer does: the per-draw-call stages repeat
+   * once for every object before the final frame.
+   */
+  const next = () => {
+    const { stageIndex: i, drawCall: dc } = state;
+    if (i === DRAW_CALL_LAST && dc < lastDrawCall) goToStage(DRAW_CALL_FIRST, true, dc + 1);
+    else if (i === DRAW_CALL_FIRST - 1) goToStage(DRAW_CALL_FIRST, true, 0);
+    else goToStage(i + 1, true);
+  };
+  const back = () => {
+    const { stageIndex: i, drawCall: dc } = state;
+    if (i === DRAW_CALL_FIRST && dc > 0) goToStage(DRAW_CALL_LAST, false, dc - 1);
+    else if (i === DRAW_CALL_LAST + 1) goToStage(DRAW_CALL_LAST, false, lastDrawCall);
+    else goToStage(i - 1);
   };
   /** Play the current transformation, from the start if it had finished. */
   const play = () => {
@@ -84,10 +100,6 @@ export const createJourney = (scene: Scene) => {
   };
   const pause = () => {
     if (state.playing) set({ playing: false });
-  };
-  const hasVertex = (ref: VertexRef) => {
-    const obj = scene.objects.find((o) => o.id === ref.objectId);
-    return !!obj && Number.isInteger(ref.index) && ref.index >= 0 && ref.index < obj.mesh.positions.length;
   };
 
   return {
@@ -107,8 +119,23 @@ export const createJourney = (scene: Scene) => {
       };
     },
     goToStage: (index: number) => goToStage(index),
-    next: () => goToStage(state.stageIndex + 1, true),
-    back: () => goToStage(state.stageIndex - 1),
+    next,
+    back,
+    /** True when Next/Back have somewhere to go. */
+    canNext: () => state.stageIndex < STAGES.length - 1,
+    canBack: () => state.stageIndex > 0,
+    /**
+     * Show draw call `index`. Inside the loop the current stage is kept, so the learner can
+     * compare one stage across objects; from outside it, the draw call starts at its beginning.
+     */
+    goToDrawCall(index: number) {
+      goToStage(isDrawCallStage(state.stageIndex) ? state.stageIndex : DRAW_CALL_FIRST, false, index);
+    },
+    /** Skip the rest of this draw call: start the next one, or show the final frame after the last. */
+    skipDrawCall() {
+      if (state.drawCall < lastDrawCall) goToStage(DRAW_CALL_FIRST, false, state.drawCall + 1);
+      else goToStage(stageIndexOf("final"));
+    },
     setScrub(progress: number) {
       set({ scrub: clamp(progress, 0, 1), playing: false });
     },
@@ -120,15 +147,6 @@ export const createJourney = (scene: Scene) => {
       if (!state.playing) return;
       const scrub = Math.min(1, state.scrub + seconds / TRANSITION_SECONDS);
       set({ scrub, playing: scrub < 1 });
-    },
-    followVertex(ref: VertexRef | null) {
-      if (ref && !hasVertex(ref)) return;
-      set({ followed: ref });
-    },
-    /** A click on a vertex in the world view: select its object and follow that vertex. */
-    pickVertex(ref: VertexRef) {
-      if (!hasVertex(ref)) return;
-      set({ selectedObjectId: ref.objectId, followed: ref });
     },
     hoverMatrixGroup(group: string | null) {
       if (group !== state.hoveredMatrixGroup) set({ hoveredMatrixGroup: group });

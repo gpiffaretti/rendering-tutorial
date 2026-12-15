@@ -5,24 +5,45 @@ import { CAMERA_LIMITS, type JourneyState } from "../journey";
 const fmt = (n: number) => (Math.abs(n) < 5e-4 ? "0.000" : n.toFixed(3));
 
 export interface TimelineVM {
-  readonly chapters: readonly { readonly title: string; readonly stages: readonly { index: number; title: string; current: boolean; done: boolean }[] }[];
+  readonly chapters: readonly {
+    readonly title: string;
+    /** Stages that run once per draw call are marked, so the timeline can show the loop. */
+    readonly stages: readonly {
+      index: number;
+      title: string;
+      /** What goes in, what comes out, such as "Camera → Clip". */
+      space: string;
+      /** One sentence on what the stage does, for the hover popup. */
+      summary: string;
+      current: boolean;
+      done: boolean;
+      inDrawCall: boolean;
+    }[];
+  }[];
   readonly canBack: boolean;
   readonly canNext: boolean;
   readonly label: string;
 }
 
-export const timelineViewModel = (state: JourneyState): TimelineVM => ({
+/**
+ * The pipeline stages of one draw call (stages 1 to 12). The scene and the final frame sit a
+ * level above, beside the draw calls, so they are not listed here.
+ */
+export const timelineViewModel = (state: JourneyState, scene?: Scene): TimelineVM => ({
   chapters: CHAPTERS.map((title, chapter) => ({
     title,
     stages: STAGES.flatMap((s, index) =>
-      s.chapter === chapter
-        ? [{ index, title: s.title, current: index === state.stageIndex, done: index < state.stageIndex }]
+      s.chapter === chapter && s.inDrawCall
+        ? [{ index, title: s.title, space: s.space, summary: stageText[s.id].summary, current: index === state.stageIndex, done: index < state.stageIndex, inDrawCall: s.inDrawCall }]
         : [],
     ),
-  })),
+  })).filter((c) => c.stages.length > 0),
   canBack: state.stageIndex > 0,
   canNext: state.stageIndex < STAGES.length - 1,
-  label: `Stage ${state.stageIndex} of ${STAGES.length - 1}`,
+  label:
+    STAGES[state.stageIndex].inDrawCall && scene
+      ? `Draw call ${state.drawCall + 1} of ${scene.objects.length} · stage ${state.stageIndex}`
+      : `Stage ${state.stageIndex} of ${STAGES.length - 1}`,
 });
 
 export interface ExplanationVM {
@@ -32,10 +53,12 @@ export interface ExplanationVM {
   readonly body: readonly string[];
 }
 
-export const explanationViewModel = (state: JourneyState): ExplanationVM => {
+export const explanationViewModel = (state: JourneyState, scene?: Scene): ExplanationVM => {
   const stage = STAGES[state.stageIndex];
   const text = stageText[stage.id];
-  return { heading: `${state.stageIndex} · ${stage.title}`, space: stage.space, summary: text.summary, body: text.body };
+  const obj = scene?.objects[state.drawCall];
+  const space = stage.inDrawCall && obj && scene ? `${stage.space} · draw call ${state.drawCall + 1} of ${scene.objects.length}: ${obj.name}` : stage.space;
+  return { heading: `${state.stageIndex} · ${stage.title}`, space, summary: text.summary, body: text.body };
 };
 
 export interface VertexTableVM {

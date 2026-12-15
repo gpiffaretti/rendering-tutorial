@@ -15,7 +15,7 @@ export interface Mesh {
   readonly indices: readonly number[];
 }
 
-/** How the fragment shader will colour this object (used from stage 10). */
+/** How the fragment shader will colour this object (used at stage 11). */
 export type ShadingKind = "flat" | "vertexColor" | "lambert" | "checker";
 
 export interface Transform {
