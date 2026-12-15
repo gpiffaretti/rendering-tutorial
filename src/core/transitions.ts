@@ -35,7 +35,7 @@ export const VIEW_PHASES: readonly TransitionPhase[] = [
  */
 export const PROJECTION_PHASES: readonly TransitionPhase[] = [
   { name: "Squash the frustum", from: 0, to: 0.6 },
-  { name: "Move in on the box", from: 0.6, to: 1 },
+  { name: "Zoom in", from: 0.6, to: 1 },
 ];
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
