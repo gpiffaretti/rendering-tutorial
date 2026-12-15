@@ -63,6 +63,17 @@ const showExplanation = whenChanged((vm: ReturnType<typeof explanationViewModel>
 
 let lastViewKey: string | null = null;
 
+/** The finished CPU frame, drawn over the world view at the final stage. */
+const finalCanvas = $("final-frame") as HTMLCanvasElement;
+let finalKey: readonly number[] | null = null;
+const showFinalFrame = (frame: ReturnType<typeof worldViewModel>["finalFrame"]) => {
+  finalCanvas.hidden = frame === null;
+  if (!frame || frame.rgba === finalKey) return;
+  finalKey = frame.rgba;
+  [finalCanvas.width, finalCanvas.height] = [frame.width, frame.height];
+  finalCanvas.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(frame.rgba), frame.width, frame.height), 0, 0);
+};
+
 const render = () => {
   const state = journey.getState();
   const scene = journey.currentScene();
@@ -79,9 +90,11 @@ const render = () => {
   graph.update(world);
   worldView.setScreenFit(world.screen && { amount: world.screen.amount, halfX: world.screen.halfX, halfY: world.screen.halfY });
   worldView.requestRender();
+  showFinalFrame(world.finalFrame);
   $("world-space").textContent = world.spaceName;
-  $("world-hint").textContent =
-    world.screen && world.screen.amount >= 1
+  $("world-hint").textContent = world.finalFrame
+    ? "what our CPU pipeline wrote, one square per pixel"
+    : world.screen && world.screen.amount >= 1
       ? "orthographic, seen straight on: rotation is locked for the pixel steps"
       : "drag to orbit · scroll to zoom · click a corner to follow it";
   preview.setMatrices(cameraWorldMatrix(scene.camera), viewMatrix(scene.camera), projectionMatrix(scene.camera));

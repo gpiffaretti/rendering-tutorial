@@ -158,6 +158,15 @@ describe("world view during the transformations", () => {
     expect(caption).toMatch(/thrown away without being shaded/);
   });
 
+  it("shows the finished CPU frame in the world view at the final stage only", () => {
+    const j = createJourney(defaultScene);
+    j.goToStage(stageIndexOf("final"));
+    const vm = worldViewModel(defaultScene, j.getState(), trace);
+    expect(vm.finalFrame).toMatchObject({ width: trace.framebuffer.width, height: trace.framebuffer.height });
+    expect(vm.finalFrame!.rgba).toHaveLength(trace.framebuffer.width * trace.framebuffer.height * 4);
+    expect(worldViewModel(defaultScene, setup("fragment").getState(), trace).finalFrame).toBeNull();
+  });
+
   it("hides the objects that are not in the current draw call", () => {
     const loop = worldViewModel(defaultScene, setup("assembly").getState());
     expect(loop.objects.map((o) => o.opacity)).toEqual(defaultScene.objects.map((o) => (o.id === "pyramid" ? 1 : 0)));

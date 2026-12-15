@@ -66,6 +66,8 @@ export interface WorldViewVM {
   readonly screen: ScreenGridVM | null;
   /** Which space the world view is showing, such as "Camera space". */
   readonly spaceName: string;
+  /** At the final stage the panel shows the finished CPU frame instead of the 3D view (null otherwise). */
+  readonly finalFrame: { readonly width: number; readonly height: number; readonly rgba: readonly number[] } | null;
 }
 
 export interface OverlayTriangle {
@@ -233,6 +235,10 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
           rgba: trace ? screenPixels(trace, state) : null,
         }
       : null;
+  const finalFrame =
+    trace && STAGES[state.stageIndex].id === "final"
+      ? { width: trace.framebuffer.width, height: trace.framebuffer.height, rgba: toRgba(trace.framebuffer.color) }
+      : null;
   return {
     objects: scene.objects.map((o) => ({
       id: o.id,
@@ -259,6 +265,7 @@ export const worldViewModel = (scene: Scene, state: JourneyState, trace?: Trace)
     showCamera: !space.modelSpace && !space.projective,
     showFrustum: !space.modelSpace,
     clipBoxEdges: space.projective ? boxEdges : [],
-    spaceName: space.name,
+    spaceName: finalFrame ? `The finished frame: ${finalFrame.width}×${finalFrame.height} pixels` : space.name,
+    finalFrame,
   };
 };
