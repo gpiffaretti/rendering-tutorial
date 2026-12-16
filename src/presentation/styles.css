@@ -119,7 +119,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 
 button.small { font-size: 11px; padding: 3px 8px; }
 
-/* Layout: world view on the left, full height; stage view and explanation stacked on the right */
+/* Layout: "The big picture" (world view) on the left, full height; "Under the hood" (stage view) and explanation stacked on the right */
 .views { grid-template-columns: 1.7fr 1fr; }
 .world-panel { min-height: 0; }
 .right-column { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
