@@ -18,7 +18,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     body: [
       "The CPU points the GPU at the object's vertex buffer and index buffer, which sit in GPU memory in model space and never change. It also sets the uniforms: the object's Model matrix, and the camera's View and Projection matrices, which are the same for every draw call.",
       "Then it says \"draw these triangles\". From here until its pixels are written, everything happens to this one object.",
-      "The world view shows the mesh the way the GPU receives it: in model space, around its own origin, with no other objects and no camera. Until primitive assembly it is only a list of vertices, so the world view shows them as dots. During a draw call the other objects are hidden: the GPU only ever sees this one mesh.",
+      "The big picture shows the mesh the way the GPU receives it: in model space, around its own origin, with no other objects and no camera. Until primitive assembly it is only a list of vertices, so the big picture shows them as dots. During a draw call the other objects are hidden: the GPU only ever sees this one mesh.",
       "Use the draw calls in the top bar to jump between them, or skip ahead to the next one.",
     ],
   },
@@ -42,7 +42,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     body: [
       "The frustum is the slice of the world the camera can see: a pyramid with its tip cut off, narrow at the near plane and wide at the far plane. The goal is a simple box, the same for every camera, with the near plane on one face and the far plane on the opposite one. Anything inside the frustum should end up inside the box.",
       "A matrix can only stretch, turn and shift, and turning a pyramid into a box means shrinking the far end more than the near end. So the matrix does the part it can: it stretches x and y so the frustum's sides slope at exactly 45° (x = ±w, y = ±w), remaps depth so the near plane sits at z = −near and the far plane at z = +far, and stores each point's distance ahead in a fourth number, w. The shrinking comes later, when the GPU divides by w (stage 8).",
-      "Play it in the world view, which draws x, y and z as they are and sets w aside: the frustum straightens into a 45° pyramid, still with its tip at the camera, and nothing shrinks with distance yet. In the x-against-w picture, watch each vertex's w grow from 1 to its distance from the camera.",
+      "Play it in the big picture, which draws x, y and z as they are and sets w aside: the frustum straightens into a 45° pyramid, still with its tip at the camera, and nothing shrinks with distance yet. In the x-against-w picture, watch each vertex's w grow from 1 to its distance from the camera.",
     ],
   },
   vertexShader: {
@@ -56,42 +56,42 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "Vertices are joined into triangles, and back-facing ones are dropped.",
     body: [
       "The index buffer says which three vertices make each triangle. A triangle whose front side points away from the camera can never be seen, so it is culled.",
-      "In the world view the dots are now joined into triangles: filled ones are kept, bare edges are the culled back faces.",
+      "In the big picture the dots are now joined into triangles: filled ones are kept, bare edges are the culled back faces.",
     ],
   },
   clipping: {
     summary: "Triangles outside the view are thrown away; ones crossing its edge are cut.",
     body: [
       "Clipping happens in clip space, before dividing by w, because a point behind the camera has a negative w and dividing by it would flip the point to the wrong side. The view's edges are simple here: the pyramid's sides are the planes x = ±w and y = ±w, and its ends are z = ±w. Cutting a triangle creates new vertices exactly on those planes.",
-      "In the world view, the culled triangles are gone. The filled triangles are what is left inside the pyramid, the yellow dots are the new vertices, and the edges sticking out are the parts that were cut away.",
+      "In the big picture, the culled triangles are gone. The filled triangles are what is left inside the pyramid, the yellow dots are the new vertices, and the edges sticking out are the parts that were cut away.",
     ],
   },
   divide: {
     summary: "Dividing by w squashes the 45° pyramid into the −1..1 box: this is where far things get smaller.",
     body: [
       "x, y and z are divided by w, the distance ahead. Far points have a big w, so they shrink a lot; near points barely change. The pyramid's wide far end comes in to match its narrow near end, and everything visible now fits in a cube from −1 to 1: normalized device coordinates (NDC).",
-      "Play it in the world view: first the pyramid squashes into the dashed box, and the mesh squashes with it, then the view zooms in on the box, which is drawn at its true size, 2 units across. Depth bunches up towards the far side.",
+      "Play it in the big picture: first the pyramid squashes into the dashed box, and the mesh squashes with it, then the view zooms in on the box, which is drawn at its true size, 2 units across. Depth bunches up towards the far side.",
     ],
   },
   viewport: {
     summary: "The −1..1 square is stretched over the frame's pixels.",
     body: [
       "x and y become pixel positions, counted from the top-left corner. z is kept as depth, from 0 at the near plane to 1 at the far plane.",
-      "Play it in the world view: the −1..1 box stretches to the frame's 128×96 shape and becomes a grid of pixels. Depth is still there, drawn as a thin slab, so the depth test can use it later.",
+      "Play it in the big picture: the −1..1 box stretches to the frame's 128×96 shape and becomes a grid of pixels. Depth is still there, drawn as a thin slab, so the depth test can use it later.",
     ],
   },
   rasterize: {
     summary: "Each triangle is turned into the pixels it covers: fragments.",
     body: [
       "A pixel belongs to a triangle when its centre is inside it. For every covered pixel, the rasterizer also works out how close it is to each corner (barycentric weights).",
-      "In the world view, the covered pixels light up on the grid under the triangles' wireframe. Earlier draw calls' pixels are dimmed.",
+      "In the big picture, the covered pixels light up on the grid under the triangles' wireframe. Earlier draw calls' pixels are dimmed.",
     ],
   },
   depthTest: {
     summary: "Before any shading, each fragment is checked against the depth buffer, and hidden ones are thrown away.",
     body: [
       "The depth buffer holds, for every pixel, the depth of the nearest thing drawn there so far. A fragment that is nearer passes: its depth is written straight away, and it goes on to the fragment shader. A fragment behind something an earlier draw call (or this one) already put there is rejected, and is never shaded at all.",
-      "In the world view, the fragments that pass keep the object's colour and the rejected ones turn red. Earlier draw calls' pixels are dimmed.",
+      "In the big picture, the fragments that pass keep the object's colour and the rejected ones turn red. Earlier draw calls' pixels are dimmed.",
       "The textbook order (and the OpenGL spec) is shade first, then test. Real GPUs run this early depth test whenever the shader can't change the result, which saves shading pixels nobody will see.",
     ],
   },
@@ -99,7 +99,7 @@ export const stageText: Record<StageId, { summary: string; body: string[] }> = {
     summary: "The fragment shader colours each fragment that survived the depth test, and the colour is written.",
     body: [
       "Colours, normals and texture coordinates are blended from the triangle's corners, then the shader computes the colour, and it goes into the framebuffer. Only the survivors are shaded: the rejected fragments cost nothing here.",
-      "This is where the draw call ends: the grid in the world view now shows the framebuffer after it. Press Next to start the next draw call, which draws over this framebuffer.",
+      "This is where the draw call ends: the grid in the big picture now shows the framebuffer after it. Press Next to start the next draw call, which draws over this framebuffer.",
     ],
   },
   final: {

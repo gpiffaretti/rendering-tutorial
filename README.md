@@ -29,6 +29,8 @@ The code is split into four layers, and dependencies only point downward. ESLint
 
 The pipeline's conventions: matrices are column-major (same as WebGL and three.js), and `src/core/math/mat4.test.ts` checks the Model, View and Projection matrices against three.js's own. Screen pixels count from the top-left corner (row 0 at the top), pixel centres sit at `+0.5`, depth runs 0 (near) to 1 (far), the rasterizer uses the top-left fill rule, and back faces are culled in eye space before clipping. `src/core/pipeline/pipeline.test.ts` checks every stage against three.js, including a raycast through each pixel centre that must hit the same object our depth test kept.
 
+The two main panels are called **The big picture** on screen (the "world view" in the code and in the notes below) and **Under the hood** (the "stage view").
+
 ## Milestones
 
 1. **Skeleton** (done): project setup, scene definition, world view with orbit controls, camera gizmo and frustum, camera preview, stage timeline shell.
